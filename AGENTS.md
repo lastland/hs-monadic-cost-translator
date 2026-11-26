@@ -35,14 +35,12 @@ Run Stack tests with `sh scripts/stack-test.sh [arguments]` instead of invoking
 
 ### Issue tracker
 
-Issues are tracked as local markdown files under `.scratch/<feature>/`. There is
-no PR triage surface. See `docs/agents/issue-tracker.md`.
+Use GitHub Issues for tickets and scope decisions. See
+`docs/agents/issue-tracker.md` to look up a ticket or its discussion.
 
 ### Triage labels
 
-The five canonical triage roles use their default strings (`needs-triage`,
-`needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`).
-See `docs/agents/triage-labels.md`.
+See `docs/agents/triage-labels.md` when mapping a triage role to a GitHub label.
 
 ### Domain docs
 

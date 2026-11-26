@@ -1,10 +1,8 @@
 -- | Feasibility probes for the cost-translate generator conventions.
 --
--- Every probe hand-translates a small source program exactly the way
--- @.scratch/translator-poc/CONVENTIONS.md@ says the generator will emit
--- it, then checks the cost that the MemoristANT runtime infers against an
--- independently derived expectation.  The arithmetic derivation of each
--- expected cost is written next to the probe.
+-- Each probe hand-translates a small source program and checks the cost
+-- that MemoristANT infers. The independent derivation of the expected cost
+-- is written next to the probe.
 --
 -- Cost accounting recap (hs-pbt semantics):
 --

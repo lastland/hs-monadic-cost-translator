@@ -1,5 +1,6 @@
 .stack-work/
 dist-newstyle/
+/.scratch/
 __pycache__/
 *.hi
 *.o
