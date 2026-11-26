@@ -8,15 +8,11 @@ Building and running the translator with candidate verification requires:
 
 - **GHC 9.10.3**: The translator uses GHC 9.10.3's internal API. Cabal rejects other compiler versions during dependency resolution.
 - **Stack (LTS 24.22)**: `stack.yaml` pins LTS 24.22 (GHC 9.10.3) and `QuickCheck-2.17.1.0` to match the target runtime.
-- **`MemoristANT` runtime**: Git pins the runtime submodule at [`hs-pbt/`](hs-pbt) (commit `3f69b244bedab34c27bad427ddea907d3417c5ae` on the `fix/private-thunk-allocator` branch of `git@github.com:lastland/memorist-hs-pbt.git`; see the [external runtime guide](docs/runtime.md)). From the repository root, sync the submodule URL from `.gitmodules`, initialize the submodule, and build the library:
+- **`MemoristANT` runtime**: [`hs-pbt/`](hs-pbt) is pinned to a commit from [upstream `main`](https://github.com/hzelkatz/memorist-hs-pbt/tree/main). See the [external runtime guide](docs/runtime.md) for the exact revision. From the repository root, sync the submodule URL, initialize the submodule, and build the library:
   ```sh
   git submodule sync -- hs-pbt
   git submodule update --init -- hs-pbt
   stack build MemoristANT:lib
-  ```
-  Without GitHub SSH access, run `git submodule sync -- hs-pbt` and rewrite the configured fork URL for the single `submodule update` invocation without changing global Git configuration:
-  ```sh
-  git -c url."https://github.com/".insteadOf=git@github.com: submodule update --init -- hs-pbt
   ```
 
 `stack.yaml` registers both `.` and `hs-pbt/` so that GHC commands invoked under `stack run` and `stack test` can load `MemoristANT` and `QuickCheck` when typechecking generated modules. The translator library and executable do not depend on `MemoristANT` at build time. Runtime-free builds require Cabal and GHC 9.10.3; repository validation also requires the pinned tools described in the [source-check guide](docs/source-policy.md).

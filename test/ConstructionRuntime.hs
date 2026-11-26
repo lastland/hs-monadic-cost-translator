@@ -46,13 +46,13 @@ data Runtime = Runtime
 pins :: [(String, Fingerprint)]
 pins =
     [ ("Memorist.Base.Thunk", Fingerprint 0x1c174c34ac15bbaf 0x90386e0ed12c45e6)
-    , ("Memorist.Base.Core", Fingerprint 0x9ad5430a569dbdbb 0x00a35a0d48e463e2)
+    , ("Memorist.Base.Core", Fingerprint 0x123be0c228bff9cf 0xb0ed2753e41c0328)
     , ("Memorist.Base.ANT", Fingerprint 0xeaa910623344bdb2 0x2b9fc48a9e4dffa2)
     , ("Memorist.Base.Extension", Fingerprint 0x11cc78a47e2cce33 0x951ac618339d4df3)
     , ("Memorist.Data.Interface.Data", Fingerprint 0xb82378992011237e 0x3025c905fd5cee2c)
     , ("Memorist.Data.Interface.Demand", Fingerprint 0xf65523e7434daf92 0xf87992e080779742)
     , ("Memorist.Data.List", Fingerprint 0xa1764b3b79c4468c 0x595ccc8538e28252)
-    , ("Memorist.Example.List", Fingerprint 0xc92bc252e6db55ed 0x104330bc6dcec512)
+    , ("Memorist.Example.List", Fingerprint 0x955a77684eb89616 0xaeecb756eec6ee4e)
     , ("Memorist.Example.ListInf", Fingerprint 0x0c7c5a2054914e40 0x7e7728b744898243)
     , ("Memorist.Example.NewtonRaphson", Fingerprint 0x23af28df8cfbb379 0xb53365001103f587)
     ]

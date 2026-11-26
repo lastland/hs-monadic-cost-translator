@@ -1,18 +1,14 @@
 # External Memorist runtime
 
-Git pins [`hs-pbt/`](../hs-pbt) to commit `3f69b244bedab34c27bad427ddea907d3417c5ae`
-on the `fix/private-thunk-allocator` branch of `git@github.com:lastland/memorist-hs-pbt.git`.
-This branch is an interim fork of
-[`hzelkatz/memorist-hs-pbt`](https://github.com/hzelkatz/memorist-hs-pbt) while
-the private thunk-allocator changes await upstream merge. The submodule gitlink
-pins the exact commit for reproducible builds, while `.gitmodules` records the
-tracked fork URL and branch. The translator package does not depend on
+Git pins [`hs-pbt/`](../hs-pbt) to upstream commit
+[`81912822`](https://github.com/hzelkatz/memorist-hs-pbt/commit/8191282240652da624e419c327667754448934a5).
+The submodule tracks `main` for updates. The translator package does not depend on
 `MemoristANT` at build time.
 
 ## Setup and build
 
 From the translator repository root, sync the `hs-pbt/` submodule URL from
-`.gitmodules` (so existing clones pick up the fork remote), initialize the
+`.gitmodules`, initialize the
 submodule, and build the runtime library:
 
 ```sh
@@ -21,15 +17,7 @@ git submodule update --init -- hs-pbt
 stack build MemoristANT:lib
 ```
 
-If your environment does not have GitHub SSH keys configured, run
-`git submodule sync -- hs-pbt` and rewrite the configured fork URL for that
-single `submodule update` invocation without changing global Git configuration:
-
-```sh
-git -c url."https://github.com/".insteadOf=git@github.com: submodule update --init -- hs-pbt
-```
-
-Pinned revision `3f69b244bedab34c27bad427ddea907d3417c5ae` includes the
+The pinned revision includes the
 `scanl` laziness fix and keeps the thunk allocator private in
 `src/Memorist/Base/{Core,ANT,Strict}.hs`. All ten audited runtime modules match
 the source fingerprints in
@@ -69,10 +57,9 @@ hlint hs-pbt/src/Memorist/Base/Core.hs hs-pbt/src/Memorist/Base/ANT.hs hs-pbt/sr
 The client-compilation checks expose `mtl` explicitly. Rejection must come from
 the absent capability or private representation, not from a hidden package.
 The controls execute ordinary `State` and native thunk computations at O0/O2.
-The three modified runtime modules (`Core.hs`, `ANT.hs`, and `Strict.hs`) are
+The three allocator modules (`Core.hs`, `ANT.hs`, and `Strict.hs`) are
 warning/lint clean. Other external example modules retain their existing
-unused-import, type-default, and incomplete-pattern warnings; the runtime fork
-does not change or suppress them. Both `stack.yaml` and `integration/stack.yaml`
+unused-import, type-default, and incomplete-pattern warnings. Both `stack.yaml` and `integration/stack.yaml`
 set `apply-ghc-options: targets` so `--ghc-options='-Wall -Werror'` applies only
 to the selected test targets while leaving external `hs-pbt/` warnings visible.
 Generated-output warning checks retain their separately documented scope.
