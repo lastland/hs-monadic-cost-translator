@@ -11,9 +11,12 @@ Each source has a checked-in translation alongside it. For example, compare
 | :--- | :--- |
 | [`Basic.hs`](Basic.hs) | Function entry ticks, `let` sharing, unused bottoms |
 | [`Guards.hs`](Guards.hs) | Ordered equations, guards in `case`, literal patterns, short-circuiting |
-| [`Lists.hs`](Lists.hs) | `map`, folds, `zipWith`, `scanl`, `filter`, and finite prefixes with `repeat`, `take`, and `replicate` |
+| [`Lists.hs`](Lists.hs) | List combinators, two reversals, left and right concatenation, map fusion, and finite prefixes of infinite streams |
 | [`ListPatternMatching.hs`](ListPatternMatching.hs) | Compare overlapping and disjoint `maybeHead` and `zip` equations, and inspect the arithmetic in a case-based `take`, in the [generated translation](ListPatternMatchingM.hs). |
 | [`InsertionSort.hs`](InsertionSort.hs) | Stable insertion sort with `insert` and `insertionSort` |
+| [`MergeSort.hs`](MergeSort.hs) | Stable bottom-up merge sort with pairwise merging of sorted runs |
+| [`NewtonRaphson.hs`](NewtonRaphson.hs) | Square-root approximation with absolute and relative stopping tests on a lazy stream |
+| [`BatchedLazy.hs`](BatchedLazy.hs) | A persistent FIFO queue with two lazy lists and rotation when the front runs out |
 | [`Datatypes.hs`](Datatypes.hs) | Recursive and nested datatypes, explicit demands, top-level values |
 | [`Records.hs`](Records.hs) | Record fields and selectors, infix constructors, `Maybe` and pair fields |
 | [`HigherKinded.hs`](HigherKinded.hs) | Higher-kinded fields, `Fix`, non-regular recursion, conversions |
@@ -172,6 +175,8 @@ the global-sharing cost limitation in the `Shared.hs` section below.
 | `fromPure1 restM (5 :: Int)` | `6` | `5` |
 | `fromPure2 takeM (0 :: Int) (undefined :: [Int])` | `[]` | `1` |
 | `fromPure2 replicateM (3 :: Int) (5 :: Int)` | `[5, 5, 5]` | `8` |
+| `fromPure1 mapBumpUnfusedM [4, 1, 3 :: Int]` | `[6, 3, 5]` | `15` |
+| `fromPure1 mapBumpFusedM [4, 1, 3 :: Int]` | `[6, 3, 5]` | `11` |
 
 `replicate 3 5` takes three elements from the infinite list `repeat 5`. It costs one tick for `replicate`, four for `take`, and three for `repeat`. The final `take 0` returns `[]` without demanding another element of `repeat`; negative counts stop the same way.
 
@@ -183,6 +188,10 @@ infcost' (fromPure1 streamM (5 :: Int))
 -- Cost 3
 ```
 
+`reverseAcc` traverses the input once; `reverseNaive` repeatedly appends a singleton to the end of the reversed tail. `concatRight` and `concatLeft` use the same `append`, but the right fold can start returning elements before it sees the end of the outer list. The map examples above compare two traversals with one traversal using a composed callback. `concatMapSingleton` and `concatOfMapSingleton` likewise compare `concatMap` with a separate `map` followed by concatenation.
+
+`runningProducts` starts with `1` before inspecting its input. Feeding it the integers starting at `1` gives the infinite `factorials` stream. Demand a finite prefix: `factorialPrefix 6` returns `[1, 1, 2, 6, 24, 120]`.
+
 ### `InsertionSort.hs`
 
 `insert` places a value before the first equal or larger element in a sorted list and reuses the remaining suffix. `insertionSort` sorts the tail recursively, then inserts the head. Inserting before a tie keeps equal elements in their original order.
@@ -193,6 +202,30 @@ In `insertM`, look for a single `case` on the list. Only its `ConsT` branch forc
 | :--- | :--- | :--- |
 | `fromPure2 insertM (2 :: Int) [1, 2, 4 :: Int]` | `[1, 2, 2, 4]` | `2` |
 | `fromPure1 insertionSortM [3, 1, 2, 1 :: Int]` | `[1, 1, 2, 3]` | `13` |
+
+### `MergeSort.hs`
+
+`mergeSort` splits the input into singleton runs. Each pass merges neighboring runs and carries an odd final run into the next pass. On a tie, `merge` takes the element from the left run first. For example, `mergeSort [4, 1, 3, 1, 2]` returns `[1, 1, 2, 3, 4]`. Both generated sorts count function entries; the [handwritten sorts](../hs-pbt/src/Memorist/Example/ListSort.hs) count only element comparisons.
+
+### `NewtonRaphson.hs`
+
+`approximations n x` starts at `x` and repeatedly takes the Newton step `(x + n / x) / 2`. `sqrtNR` stops when two successive estimates differ by at most the tolerance; `relativesqrtNR` tests their ratio instead. Both take the initial guess, tolerance, and radicand in that order. `sqrtNRHalf` and `relativesqrtNRHalf` start at half the radicand.
+
+The stopping rule determines how much of the stream is evaluated. With `guesses = 10 : 11 : 11.0625 : undefined`, `within 0.1 guesses` returns `11.0625`, while `relative 0.1 guesses` returns `11`. Neither needs the undefined tail. The [handwritten Newton example](../hs-pbt/src/Memorist/Example/NewtonRaphson.hs) also offers a starting guess using `logBase` and `(**)`, which are outside the translator's supported primitives. Its ticks count Newton steps rather than all function calls.
+
+### `BatchedLazy.hs`
+
+`enqueue` puts a new element on the rear list. When the front runs out, `check` makes the reversed rear the new front and clears the rear. `potential` is the length of the rear. To see a rotation, load `BatchedLazyM.hs` with the GHCi setup above:
+
+```haskell
+import qualified BatchedLazy as Q
+let q = foldl Q.enqueue Q.empty [1, 2, 3 :: Int]
+Q.potential q  -- 2
+let result = abstract (value (eval1 (fromPure1 dequeueM q))) :: Maybe (Int, Q.Batched Int)
+fmap (\(x, rest) -> (x, Q.potential rest)) result  -- Just (1, 0)
+```
+
+This version uses ordinary lazy lists and returns `Maybe (a, Batched a)`. The [strict batched queue](../hs-pbt/src/Memorist/Example/Queue/Batched.hs) uses a strict list representation, and the [banker's queue](../hs-pbt/src/Memorist/Example/Queue/Bankers.hs) uses strict length fields. Both representations are outside the supported subset. The [Memorist examples](../hs-pbt/src/Memorist/Example/) also provide queue trace generators, QuickCheck cost experiments, and explicit tick/force demos for the handwritten runtime.
 
 ### `Datatypes.hs`
 

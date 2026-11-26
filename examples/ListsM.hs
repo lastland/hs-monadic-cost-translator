@@ -190,6 +190,102 @@ instance (GeneratedDemand a, GeneratedDemand b) =>
 
 -- ==== Module-specific: translated bindings from Lists ====
 
+multiplyM :: M.Th Integer -> M.Th Integer -> M.MemoristM Integer
+multiplyM x y
+  = do (M.tick :: M.MemoristM ())
+       xValue <- M.force (x :: M.Th Integer)
+       yValue <- M.force (y :: M.Th Integer)
+       pure (xValue * yValue)
+
+runningProductsM ::
+  M.Th (L.ListT Integer) -> M.MemoristM (L.ListT Integer)
+runningProductsM xs
+  = do (M.tick :: M.MemoristM ())
+       arg0 <- M.lazy (pure multiplyM)
+       arg1 <- M.lazy (pure (1 :: Integer))
+       MI.scanlM arg0 arg1 (xs :: M.Th (L.ListT Integer))
+
+singletonM :: forall (a :: Type). M.Th a -> M.MemoristM (L.ListT a)
+singletonM x
+  = do (M.tick :: M.MemoristM ())
+       arg1 <- M.lazy (pure L.NilT)
+       pure (L.ConsT x arg1)
+
+concatMapSingletonM ::
+  forall (a :: Type). M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
+concatMapSingletonM xs
+  = do (M.tick :: M.MemoristM ())
+       arg0 <- M.lazy (pure singletonM)
+       concatMapT arg0 xs
+
+reverseAccM ::
+  forall (a :: Type). M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
+reverseAccM xs
+  = do (M.tick :: M.MemoristM ())
+       let rev arg0 acc
+             = do (M.tick :: M.MemoristM ())
+                  matched' <- M.force arg0
+                  case matched' of
+                    L.NilT -> M.force acc
+                    L.ConsT y ys
+                      -> do arg3 <- M.lazy (pure (L.ConsT y acc))
+                            rev ys arg3
+       arg1 <- M.lazy (pure L.NilT)
+       rev xs arg1
+
+appendM ::
+  forall (a :: Type).
+  M.Th (L.ListT a) -> M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
+appendM arg0 ys
+  = do (M.tick :: M.MemoristM ())
+       matched' <- M.force arg0
+       case matched' of
+         L.NilT -> M.force ys
+         L.ConsT x xs
+           -> do arg1 <- M.lazy (appendM xs ys)
+                 pure (L.ConsT x arg1)
+
+reverseNaiveM ::
+  forall (a :: Type). M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
+reverseNaiveM arg0
+  = do (M.tick :: M.MemoristM ())
+       matched' <- M.force arg0
+       case matched' of
+         L.NilT -> pure L.NilT
+         L.ConsT x xs
+           -> do arg0' <- M.lazy (reverseNaiveM xs)
+                 arg1 <- M.lazy
+                           (do arg4 <- M.lazy (pure L.NilT)
+                               pure (L.ConsT x arg4))
+                 appendM arg0' arg1
+
+concatRightM ::
+  forall (a :: Type).
+  M.Th (L.ListT (L.ListT a)) -> M.MemoristM (L.ListT a)
+concatRightM xss
+  = do (M.tick :: M.MemoristM ())
+       arg0 <- M.lazy (pure appendM)
+       arg1 <- M.lazy (pure L.NilT)
+       foldrT arg0 arg1 xss
+
+concatOfMapSingletonM ::
+  forall (a :: Type). M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
+concatOfMapSingletonM xs
+  = do (M.tick :: M.MemoristM ())
+       arg0 <- M.lazy
+                 (do arg1 <- M.lazy (pure singletonM)
+                     ML.mapMM arg1 xs)
+       concatRightM arg0
+
+concatLeftM ::
+  forall (a :: Type).
+  M.Th (L.ListT (L.ListT a)) -> M.MemoristM (L.ListT a)
+concatLeftM xss
+  = do (M.tick :: M.MemoristM ())
+       arg0 <- M.lazy (pure appendM)
+       arg1 <- M.lazy (pure L.NilT)
+       foldlT arg0 arg1 xss
+
 takeM ::
   forall (a :: Type).
   M.Th Int -> M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
@@ -206,6 +302,13 @@ takeM n arg0
                   -> do arg4 <- M.lazy (pure (nValue - (1 :: Int)))
                         arg3 <- M.lazy (takeM arg4 xs)
                         pure (L.ConsT x arg3)
+
+runningProductsPrefixM ::
+  M.Th Int -> M.Th (L.ListT Integer) -> M.MemoristM (L.ListT Integer)
+runningProductsPrefixM n xs
+  = do (M.tick :: M.MemoristM ())
+       arg1 <- M.lazy (runningProductsM (xs :: M.Th (L.ListT Integer)))
+       takeM (n :: M.Th Int) arg1
 
 repeatM :: forall (a :: Type). M.Th a -> M.MemoristM (L.ListT a)
 repeatM x
@@ -258,6 +361,19 @@ restM n
                  (do arg1 <- M.lazy (streamM n)
                      ML.tailM arg1)
        ML.headM arg0
+
+factorialsM :: M.MemoristM (L.ListT Integer)
+factorialsM
+  = do arg0 <- M.lazy
+                 (do arg1 <- M.lazy (pure (1 :: Integer))
+                     streamM arg1)
+       runningProductsM arg0
+
+factorialPrefixM :: M.Th Int -> M.MemoristM (L.ListT Integer)
+factorialPrefixM n
+  = do (M.tick :: M.MemoristM ())
+       arg1 <- M.lazy (factorialsM :: M.MemoristM (L.ListT Integer))
+       takeM (n :: M.Th Int) arg1
 
 alwaysM :: forall (p :: Type). M.Th p -> M.MemoristM Bool
 alwaysM x
@@ -354,4 +470,27 @@ mappedM ::
 mappedM xs
   = do (M.tick :: M.MemoristM ())
        arg0 <- M.lazy (pure bumpM)
+       ML.mapMM arg0 xs
+
+mapBumpUnfusedM ::
+  forall (a :: Type).
+  Num a => M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
+mapBumpUnfusedM xs
+  = do (M.tick :: M.MemoristM ())
+       arg0 <- M.lazy (pure bumpM)
+       arg1 <- M.lazy
+                 (do arg2 <- M.lazy (pure bumpM)
+                     ML.mapMM arg2 xs)
+       ML.mapMM arg0 arg1
+
+mapBumpFusedM ::
+  forall (a :: Type).
+  Num a => M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
+mapBumpFusedM xs
+  = do (M.tick :: M.MemoristM ())
+       arg0 <- M.lazy
+                 (pure
+                    (\ partial
+                       -> do partial' <- M.lazy (bumpM partial)
+                             bumpM partial'))
        ML.mapMM arg0 xs
