@@ -10,7 +10,6 @@ module ReferencePolicy
     ) where
 
 import Control.Monad (foldM, forM, unless, void, zipWithM)
-import Control.Exception (IOException, try)
 import Data.Char (isAlphaNum, isSpace, toLower)
 import Data.Data (Data, cast, gmapQ)
 import Data.Foldable (toList)
@@ -46,7 +45,7 @@ import GHC.Types.SrcLoc (GenLocated(..), mkRealSrcLoc)
 import GHC.Types.SourceText (il_value)
 import GHC.Utils.Outputable (ppr)
 import Paths_cost_translate (getDataFileName)
-import ReferenceSelection (KnownFailure(..), ReferenceCase(..), referenceCases, knownFailures, validateKnownFailures)
+import ReferenceSelection (KnownFailure(..), ReferenceCase(..), referenceCases, knownFailures, knownFailureProblems)
 import System.Directory (doesDirectoryExist, doesFileExist, listDirectory, pathIsSymbolicLink)
 import System.FilePath ((</>), makeRelative, splitDirectories, takeBaseName, takeDirectory, takeExtension, takeFileName)
 
@@ -227,8 +226,8 @@ discoverReferenceCases = do
         pure (referenceProblems ++ caseProblems)
     registrationProblems <- checkRegistrations
     exampleProblems <- checkManualExamples cases
-    failProblems (inventoryProblems ++ sourceProblems ++ registrationProblems ++ exampleProblems)
-    validateKnownFailures (referenceCases cases) knownFailures
+    failProblems (inventoryProblems ++ sourceProblems ++ registrationProblems ++ exampleProblems ++
+        knownFailureProblems (referenceCases cases) knownFailures)
     pure cases
 
 validateReferenceCases :: IO ()
@@ -996,7 +995,7 @@ checkRegistrations = do
         "test/RuntimeScanlCandidate.hs", "test/RuntimePolymorphicSharingGate.hs", "test/RuntimeHigherKindedGate.hs"]
 
 -- An alternate test package in a new subdirectory must not escape the audit.
--- External dependencies, build products, hidden scratch space, and the gate's
+-- External dependencies, build products, hidden entries, and the gate's
 -- own declarative negative specimens are not repository test registrations.
 registrationFiles :: FilePath -> IO [FilePath]
 registrationFiles root = walk ""
@@ -1008,11 +1007,11 @@ registrationFiles root = walk ""
                 full = root </> file
                 excluded = "." `isPrefixOf` name || name `elem` ["dist", "dist-newstyle"] ||
                     file `elem` ["hs-pbt", "test/reference-policy"]
-            directory <- doesDirectoryExist full
-            symbolic <- pathIsSymbolicLink full
-            if excluded then pure []
-            else if directory && not symbolic then walk file
-            else pure [file | takeExtension file == ".cabal"]
+            if excluded then pure [] else do
+                directory <- doesDirectoryExist full
+                symbolic <- pathIsSymbolicLink full
+                if directory && not symbolic then walk file
+                else pure [file | takeExtension file == ".cabal"]
 
 unregisteredManifests :: [FilePath] -> [String]
 unregisteredManifests files =
@@ -1115,18 +1114,13 @@ checkReferencePolicyTests = do
             [ReferenceCase "paired" "test/cases/paired/Shadowed.hs"
             ,ReferenceCase "paired" "test/cases/paired/Renamed.hs"]
         record = KnownFailure "paired:test/cases/paired/Shadowed.hs" "strict cost mismatch"
-            ".scratch/reference-failures/issues/01-source-global-sharing.md"
     expectKnownFailures variants [] []
     expectKnownFailures variants [record] []
-    expectKnownFailures variants
-        [record {failureIssue = ".scratch/reference-failures/issues/missing-target.md"}]
-        ["missing known-failure issue target"]
     expectKnownFailures variants [record, record] ["duplicate known-failure key"]
     expectKnownFailures (variants ++ variants) [] ["duplicate reference case key"]
     expectKnownFailures (drop 1 variants) [record] ["unknown known-failure key"]
-    expectKnownFailures variants [record {failureReason = ""}] ["requires a reason and local issue"]
-    expectKnownFailures variants [record {failureIssue = "https://example.com/issue"}]
-        ["requires a reason and local issue"]
+    expectKnownFailures variants [record {failureReason = ""}] ["requires a reason"]
+    expectKnownFailures variants [record {failureReason = " \t\n"}] ["requires a reason"]
     mapM_ expectRegistrations
         [("registration-valid", []), ("registration-nested", ["unregistered Cabal manifest"])]
     let exampleFiles = [source | (_, source) <- manualExamples]
@@ -1153,12 +1147,8 @@ checkReferencePolicyTests = do
             (unlines (concat [[takeFileName source, label] | (label, source) <- manualExamples])))
     putStrLn "PASS: reference-policy / parsed static catalogs, isolated references, fail-closed inventory and test registrations"
   where
-    expectKnownFailures inventory records fragments = do
-        result <- try (validateKnownFailures inventory records) :: IO (Either IOException ())
-        case result of
-            Right () -> unless (null fragments) (fail ("known-failure policy accepted " ++ show fragments))
-            Left exception -> unless (not (null fragments) && all (`isInfixOf` show exception) fragments) $
-                fail ("known-failure policy rejected unexpectedly: " ++ show exception)
+    expectKnownFailures inventory records fragments =
+        expect "known failures" fragments (knownFailureProblems inventory records)
     expectSource flags (role, specimen, fragments) = do
         let file = "test/reference-policy" </> specimen
         ownReference <- if role == CaseFile
