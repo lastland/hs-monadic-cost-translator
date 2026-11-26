@@ -9,7 +9,6 @@ license-file:       LICENSE
 -- unsupported; build-depends below enforces this independently of the script.
 tested-with:        GHC ==9.10.3
 data-files:
-    .scratch/reference-failures/issues/*.md
     cost-translate.cabal
     examples/README.md
     examples/ThunkArguments.hs
@@ -37,7 +36,6 @@ extra-source-files:
     fourmolu.yaml
     docs/source-policy.md
     docs/runtime.md
-    .scratch/translator-poc/scanl-demand-fix.patch
     examples/VALIDATION.md
     scripts/stack-compiler.yaml
     scripts/*.sh

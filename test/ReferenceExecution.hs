@@ -8,7 +8,7 @@ import GeneratedChecks (checkGeneratedArtifacts, checkScopedRenamingSources)
 import ReferenceRunner
     ( ReferenceEnvironment, Artifacts(..), runReferenceCase, checkOptimizedReferenceCases
     , retainReferenceFailure )
-import ReferenceSelection (ReferenceCase(..), KnownFailure(..), caseKey, knownFailure)
+import ReferenceSelection (ReferenceCase(..), caseKey, failureReason, knownFailure)
 import ScalarComparisonChecks (checkScalarComparisonCallers)
 import System.IO (hPutStrLn, stderr)
 import System.IO.Error (isUserError)
@@ -72,8 +72,7 @@ runReferences environment cases = do
             putStrLn ("FAIL: " ++ caseKey item)
             case knownFailure item of
                 Nothing -> hPutStrLn stderr "Success case regression (not added to known failures)."
-                Just record -> hPutStrLn stderr ("Known failure remains: " ++
-                    failureReason record ++ " (" ++ failureIssue record ++ ")")
+                Just record -> hPutStrLn stderr ("Known failure remains: " ++ failureReason record)
             hPutStrLn stderr (caseKey item ++ ": " ++ show exception ++
                 "\nFailure log: " ++ logPath)
             pure False

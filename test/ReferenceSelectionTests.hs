@@ -6,7 +6,7 @@ import Control.Exception (evaluate)
 import Data.List (isInfixOf, isPrefixOf)
 import Data.Maybe (fromMaybe)
 import ReferencePolicy (discoverReferenceCases)
-import ReferenceSelection (referenceCases, caseKey, knownFailures, failureKey)
+import ReferenceSelection (referenceCases, caseKey, knownFailures, failureKey, failureReason)
 import Paths_cost_translate (getDataFileName)
 import System.Environment (getEnvironment, getExecutablePath)
 import System.Directory
@@ -120,7 +120,7 @@ checkInjectedContinuation executable = do
                     filter ("FAIL: " `isPrefixOf`) (lines out) == ["FAIL: " ++ key] &&
                     "Reference summary: 0 passed, 1 failed" `isInfixOf` out &&
                     "known failures remaining: 1" `isInfixOf` out &&
-                    "Known failure remains:" `isInfixOf` err &&
+                    ("Known failure remains: " ++ failureReason record) `elem` lines err &&
                     "generated-code type error" `isInfixOf` err) $
                 fail ("injected known failures must retain strict nonzero status\n" ++ childResult status out err)
 
@@ -333,23 +333,24 @@ checkInterrupted executable =
 checkReferenceListing :: IO ()
 checkReferenceListing = do
     executable <- getExecutablePath
-    checkMissingIssueTarget executable
     inventory <- map caseKey . referenceCases <$> discoverReferenceCases
     allRows <- listing executable ["--all-references", "--list-reference-cases"]
     successRows <- listing executable ["--success", "--list-reference-cases"]
     knownRows <- listing executable ["--known-failures", "--list-reference-cases"]
-    let key row = takeWhile (/= '\t') (drop 1 (dropWhile (/= '\t') row))
+    let catalogKeys = map failureKey knownFailures
+        knownPrefix record = "known-failure\t" ++ failureKey record ++ "\t" ++ failureReason record ++ "\t"
+        key row = takeWhile (/= '\t') (drop 1 (dropWhile (/= '\t') row))
         allKeys = map key allRows
         successKeys = map key successRows
         knownKeys = map key knownRows
     unless (allKeys == inventory &&
-            filter (`elem` successKeys) allKeys == successKeys &&
-            filter (`elem` knownKeys) allKeys == knownKeys &&
-            all (\item -> (item `elem` successKeys) /= (item `elem` knownKeys)) inventory &&
+            successKeys == filter (`notElem` catalogKeys) inventory &&
+            knownKeys == filter (`elem` catalogKeys) inventory &&
             all ("success\t" `isPrefixOf`) successRows &&
-            all ("known-failure\t" `isPrefixOf`) knownRows &&
+            all (\record -> any (knownPrefix record `isPrefixOf`) knownRows) knownFailures &&
             all ("sh scripts/stack-test.sh cost-translate --test-arguments=" `isInfixOf`) allRows) $
         fail "reference listings must partition the complete discovered source inventory in registry order"
+    checkInstalledListing executable allRows
   where
     listing executable arguments = do
         (status, out, err) <- readProcessWithExitCode executable arguments ""
@@ -357,26 +358,24 @@ checkReferenceListing = do
             fail ("listing must not execute references\n" ++ childResult status out err)
         pure (lines out)
 
-checkMissingIssueTarget :: FilePath -> IO ()
-checkMissingIssueTarget executable =
-    withSystemTempDirectory "reference-issue-target-" $ \root -> do
+checkInstalledListing :: FilePath -> [String] -> IO ()
+checkInstalledListing executable expectedRows =
+    withSystemTempDirectory "reference-installed-listing-" $ \root -> do
         environment <- getEnvironment
-        let missing = ".scratch/reference-failures/issues/01-source-global-sharing.md"
-            issues = root </> ".scratch/reference-failures/issues"
-        createDirectoryIfMissing True issues
+        let datadir = root </> "data"
+        createDirectoryIfMissing True datadir
         mapM_ (\directory -> getDataFileName directory >>= \source ->
-            createDirectoryLink source (root </> directory)) ["test", "examples", "integration"]
+            createDirectoryLink source (datadir </> directory)) ["test", "examples", "integration"]
         getDataFileName "cost-translate.cabal" >>= \source ->
-            copyFile source (root </> "cost-translate.cabal")
-        -- This is an installation missing its issue data, not a missing checkout.
-        -- Discovery must fail before it prints any selectable reference cases.
+            copyFile source (datadir </> "cost-translate.cabal")
+        -- Only the data directory contains the manifest; the child's working
+        -- directory must not trigger Main's preference for checkout fixtures.
         (status, out, err) <- readCreateProcessWithExitCode
             (proc executable ["--list-reference-cases"])
-                {cwd = Just root, env = Just (("cost_translate_datadir", root) :
+                {cwd = Just root, env = Just (("cost_translate_datadir", datadir) :
                     filter ((/= "cost_translate_datadir") . fst) environment)} ""
-        unless (status /= ExitSuccess && null out &&
-                ("missing known-failure issue target: " ++ missing) `isInfixOf` err) $
-            fail ("reference policy must reject missing packaged issue targets outside the checkout\n" ++
+        unless (status == ExitSuccess && lines out == expectedRows) $
+            fail ("installed fixture data must yield the complete reference listing outside the checkout\n" ++
                 childResult status out err)
 
 checkAccepted :: FilePath -> [String] -> [String] -> IO ()

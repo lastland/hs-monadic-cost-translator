@@ -123,11 +123,8 @@ change. No hook manager or pre-push hook is required.
 
 ## Regressions and CI
 
-Reference selection checks every known-failure record against an existing local
-issue in `.scratch/reference-failures/issues/`. Cabal packages those issue files
-as data alongside the fixtures, so installed and source-distribution tests resolve
-them through the package data directory, not the current working directory.
-Missing issue data makes discovery fail before listing or running references.
+Reference selection checks the known-failure catalog against the packaged
+fixtures. Each entry must name a unique case in the inventory and give a reason.
 The `test-selection` and `fixture-policy` groups do not need the external runtime.
 
 ```sh
