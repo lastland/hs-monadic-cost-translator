@@ -2,7 +2,10 @@ module Case (probes) where
 
 import Control.Monad (replicateM_, (>=>))
 import qualified Example as Source
-import Generated (NestedT(..), PacketT(..), branchM, deepM, sampleM, shallowM)
+import Generated
+    ( NestedT(..), PacketT(..), branchM, computedFieldM, deepM, longListM
+    , sampleM, scopedFieldM, shallowM, siblingArgumentsM
+    )
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
 import ReferenceSupport
@@ -19,8 +22,18 @@ probes =
     , scalarSource "branch/second-cell-skips-failure" sourceSecond selected
     , snapshot "branch/selected-sibling-paths" (\s -> M.runM (selected s) M.nzero)
     , failure "branch/first-cell-demands-failure" (branchItems >=> forceHead)
+    , demanded "computed-field/shared-input-cost" (\_ p -> M.abstract p :: (Int, (Int, Int)))
+        (const M.fullDemand) computed
+    , snapshot "computed-field/tag-and-sum-paths" (\s -> M.runM (computed s) M.nzero)
+    , scalarSource "sibling-arguments/both-heads"
+        (\s -> Source.siblingArguments (number s) (other s)) siblings
+    , snapshot "sibling-arguments/first-tail-only" (\s -> M.runM (siblings s) M.nzero)
+    , demanded "scoped-field/both-elements-skip-input"
+        (\_ v -> M.abstract v :: Maybe (Maybe [Maybe Int])) (const M.fullDemand)
+        (\s -> costed (width s + 1) (error "scoped input demanded") >>= scopedFieldM)
     ] ++ concatMap nestChecks
-        [("shallow", Source.shallow, shallowM), ("deep", Source.deep, deepM)]
+        [ ("shallow", Source.shallow, shallowM), ("deep", Source.deep, deepM)
+        , ("long-list", Source.longList, longListM) ]
 
 type Builder = M.Th Int -> M.MemoristM (NestedT (L.ListT Int))
 
@@ -50,6 +63,15 @@ unwrapHeads (EndT items) = M.force items >>= heads
 
 costed :: Int -> Int -> M.MemoristM (M.Th Int)
 costed ticks x = M.lazy (replicateM_ ticks M.tick >> pure x)
+
+computed :: Sample -> M.MemoristM (M.PairT Int (M.PairT Int Int))
+computed s = costed (width s + 1) (number s) >>= computedFieldM
+
+siblings :: Sample -> M.MemoristM Int
+siblings s = do
+    x <- costed (width s + 1) (number s)
+    y <- costed (width s + 2) (other s)
+    siblingArgumentsM x y
 
 option :: Sample -> Maybe Int
 option s = if leftDemand s then Just (other s) else Nothing

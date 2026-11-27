@@ -1,7 +1,8 @@
 module Cost.Translate.Frontend.Expression.Arguments
     ( Argument
     , Prepare
-    , fieldThunk
+    , Render
+    , fieldAction
     , applyArguments
     ) where
 
@@ -22,6 +23,7 @@ import GHC
 
 type Argument = ([O.Stmt], O.Expr)
 type Prepare = String -> LHsExpr GhcRn -> Either String Argument
+type Render = LHsExpr GhcRn -> Either String O.Expr
 
 prepareArguments ::
     Env ->
@@ -42,13 +44,13 @@ applyArguments ::
 applyArguments env prepare site finish args =
     (`lazyArguments` finish) <$> prepareArguments env prepare site args
 
-fieldThunk ::
+fieldAction ::
     Env ->
     Prepare ->
-    String ->
+    Render ->
     LHsExpr GhcRn ->
-    Either String Argument
-fieldThunk env prepare field expr = case delayedCall env expr of
+    Either String ([O.Stmt], O.Expr)
+fieldAction env prepare render expr = case delayedCall env expr of
     Just (target, args)
         | let names = argumentNames env (argumentKey (bare expr)) (length args)
         , let plans = zipWith plan names args
@@ -56,9 +58,8 @@ fieldThunk env prepare field expr = case delayedCall env expr of
             inside <- traverse snd plans
             let call = O.call target (map snd inside)
                 action = O.doE (concatMap fst inside) call
-                (bind, ref) = suspendArgument field action
-            pure (concatMap fst plans ++ bind, ref)
-    _ -> prepare field expr
+            pure (concatMap fst plans, action)
+    _ -> ([],) <$> render expr
     where
         plan n arg
             | isNothing (reuseThunk env arg)

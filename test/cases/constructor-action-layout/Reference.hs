@@ -1,4 +1,7 @@
-module Generated (NestedT(..), PacketT(..), sampleM, shallowM, deepM, branchM) where
+module Generated
+    ( NestedT(..), PacketT(..), sampleM, shallowM, deepM, longListM, branchM
+    , computedFieldM, siblingArgumentsM, scopedFieldM
+    ) where
 
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
@@ -31,9 +34,10 @@ spine :: [M.Th a] -> M.MemoristM (L.ListT a)
 spine [] = pure L.NilT
 spine (x : xs) = L.ConsT x <$> M.lazy (spine xs)
 
-shallowM, deepM :: M.Th Int -> M.MemoristM (NestedT (L.ListT Int))
+shallowM, deepM, longListM :: M.Th Int -> M.MemoristM (NestedT (L.ListT Int))
 shallowM x = M.tick >> nest 1 (spine [x, x])
 deepM x = M.tick >> nest 5 (spine [x, x])
+longListM x = M.tick >> nest 1 (spine (replicate 6 x))
 
 branchM :: M.Th (M.MaybeT a) -> M.Th a -> M.MemoristM (PacketT (M.PairT Int (L.ListT a)))
 branchM option outer = do
@@ -56,3 +60,41 @@ branchM option outer = do
             pure (M.PairT first items)
         pure (PacketT stamp contents)
     badM _ = M.tick >> pure (error "demanded first cell")
+
+computedFieldM :: Num a => M.Th a -> M.MemoristM (M.PairT a (M.PairT Int a))
+computedFieldM x = do
+    M.tick
+    incremented <- M.lazy $ do
+        one <- M.lazy (pure 1)
+        (+) <$> M.force x <*> M.force one
+    -- The closed literal argument belongs to the caller; the sum argument
+    -- belongs to the delayed call to tagged. Forcing that field pays its entry.
+    tag <- M.lazy (pure 7)
+    labelled <- M.lazy $ do
+        doubled <- M.lazy ((+) <$> M.force x <*> M.force x)
+        M.tick
+        pure (M.PairT tag doubled)
+    pure (M.PairT incremented labelled)
+
+siblingArgumentsM :: M.Th Int -> M.Th Int -> M.MemoristM Int
+siblingArgumentsM x y = do
+    M.tick
+    first <- M.lazy (spine [x])
+    second <- M.lazy (spine [y])
+    M.tick -- readSiblings checks the end of its first list only.
+    (a, end) <- cell <$> M.force first
+    suffix <- M.force end
+    case suffix of
+        L.NilT -> do
+            (b, _) <- cell <$> M.force second
+            (-) <$> M.force a <*> M.force b
+        L.ConsT _ _ -> error "expected a singleton"
+  where
+    cell (L.ConsT h t) = (h, t)
+    cell L.NilT = error "expected a nonempty list"
+
+scopedFieldM :: M.Th p -> M.MemoristM (M.MaybeT (M.MaybeT (L.ListT (M.MaybeT p))))
+scopedFieldM _ = M.tick >> (M.JustT <$> M.lazy inner)
+  where
+    inner = M.JustT <$> M.lazy (cell (cell (pure L.NilT)))
+    cell rest = L.ConsT <$> M.lazy (pure M.NothingT) <*> M.lazy rest

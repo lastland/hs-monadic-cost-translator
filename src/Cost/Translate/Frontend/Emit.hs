@@ -270,8 +270,7 @@ emitExpr :: Env -> LHsExpr GhcRn -> Either String O.Expr
 emitExpr env located
     | Just act <- returningCondition emitThunk emitExpr env located = act
     | Just act <- returningScalar emitThunk env located = act
-    | Just tree <- construction env (emitThunk env) located =
-        renderConstruction <$> tree
+    | Just act <- emitConstruction env (emitExpr env) located = act
 emitExpr env located = case unLoc located of
     HsOverLit _ literal -> Right (emitLiteral env located literal)
     HsLit _ (HsChar _ c) -> Right (O.ret (O.char c))
@@ -348,11 +347,7 @@ emitOperator env located left operator right = case unLoc operator of
         resolver = functionResolver env
 
 emitThunk :: Env -> String -> LHsExpr GhcRn -> Either String ([O.Stmt], O.Expr)
-emitThunk env name located
-    | Just thunk <- reuseThunk env located = Right ([], thunk)
-    | Just tree <- construction env (emitThunk env) located =
-        suspendConstruction name <$> tree
-    | otherwise = suspendArgument name <$> emitExpr env located
+emitThunk env = prepareThunk env (emitExpr env)
 
 withMatchThunk ::
     Env ->

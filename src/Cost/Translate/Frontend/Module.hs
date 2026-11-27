@@ -7,7 +7,6 @@ import Cost.Translate.Frontend.Expression.Evidence (ExpressionEvidence (..))
 import Cost.Translate.Frontend.Gates (checkRecursiveValues)
 import Cost.Translate.Frontend.Logs (moduleLogs)
 import Cost.Translate.Frontend.ModulePlan
-import Cost.Translate.Frontend.NamePlan (planNames)
 import Cost.Translate.Frontend.Sections
 import Cost.Translate.Frontend.Syntax (arity)
 import Cost.Translate.Names (generatedName)
@@ -115,14 +114,13 @@ moduleResult target source hash helpers initial specialized group = do
         reserved =
             reservedModuleNames datatypes group `Set.union` workerNames
         workerNames = Set.fromList (Map.elems calls)
-        layouts = constructorLayouts datatypes
+        plan = namesFor env reserved specialized
         emitBinding binding = do
             (name, ty) <- bindingSignature env binding
-            let plan = planNames datatypes reserved layouts specialized binding
             case unLoc binding of
                 FunBind _ n _
                     | Just worker <- Map.lookup (unLoc n) workers ->
                         emitProducer renderPayload env name ty worker
                 _ -> do
-                    code <- emitBind (env {namePlan = plan}) binding
+                    code <- emitBind (env {namePlan = plan binding}) binding
                     pure [O.sig name ty, code]

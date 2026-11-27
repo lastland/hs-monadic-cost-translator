@@ -6,6 +6,10 @@ module Cost.Translate.Frontend.NamePlan
 
 import Cost.Translate.Callable (expressions, spine)
 import Cost.Translate.Frontend.Allocation
+import Cost.Translate.Frontend.Expression.ConstructorSites
+    ( Lookup
+    , constructionKeys
+    )
 import Cost.Translate.Frontend.Match.Paths
 import Cost.Translate.Frontend.Strict (strictBindNames)
 import Cost.Translate.Frontend.Syntax
@@ -52,10 +56,11 @@ planNames ::
     [TyCon] ->
     Set.Set String ->
     Map.Map Name [Name] ->
+    Lookup ->
     Map.Map Name [Specialization] ->
     a ->
     NamePlan
-planNames datatypes globalNames layouts specialized syntax =
+planNames datatypes globalNames layouts lookupCon specialized syntax =
     let binds = collect syntax :: [LHsBind GhcRn]
         schemas = planNativeSchemas globalNames datatypes
         schemaNames = nativeSchemaNames schemas
@@ -70,7 +75,7 @@ planNames datatypes globalNames layouts specialized syntax =
         (actions, afterActions) =
             assignActions afterArguments Map.empty Map.empty $
                 sourceActions exprs syntax
-                    ++ map (constructorActionKey . fst) sites
+                    ++ concatMap (constructionKeys lookupCon) exprs
         roots = patternRoots syntax
         fieldKeys = nub (concatMap (uncurry (plannedFieldKeys layouts)) roots)
         (fields, afterFields) = assignFields afterActions fieldKeys

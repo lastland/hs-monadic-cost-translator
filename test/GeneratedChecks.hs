@@ -1,18 +1,18 @@
 module GeneratedChecks (checkGeneratedArtifacts, checkScopedRenamingSources) where
 
 import ConditionChecks (checkConditionOutput)
+import ConstructorLayoutChecks (checkConstructorLayout)
 import Control.Monad (unless, when)
 import Data.Char (isSpace)
-import Data.Data (Data, cast, gmapQ)
 import Data.List (isInfixOf, isPrefixOf, sort, tails)
 import GHC
-    ( GhcPs, HsBind, HsBindLR(..), HsExpr(..), LHsExpr, MatchGroup(..), Match(..), Pat(..), HsDoFlavour(..), StmtLR(..)
+    ( GhcPs, HsExpr(..), LHsExpr, MatchGroup(..), Match(..), Pat(..), HsDoFlavour(..), StmtLR(..)
     , moduleNameString, unLoc
     )
 import GHC.Types.Name.Occurrence (occNameString)
 import GHC.Types.Name.Reader (RdrName(..), rdrNameOcc)
 import GHC.Types.SrcLoc (GenLocated(..))
-import GeneratedSyntax (application, arguments, bareExpression, collectAst, expressionVariable, generatedBindings, terminalExpression)
+import GeneratedSyntax (bareExpression, collectAst, expressionVariable, generatedBindings, terminalExpression)
 import PaperScalarChecks (checkPaperScalarOutput)
 import Paths_cost_translate (getDataFileName)
 import qualified ReferenceRunner
@@ -34,7 +34,7 @@ checkGeneratedArtifacts label artifacts = do
         "manual-constructor-equations" -> mapM_ listInspection ["chooseM", "repeatedM"]
         "ordered-match-columns" -> checkParameterInspection output "chooseM" 2 ["JustT", "NothingT"]
         "direct-primitive-conditions" -> generatedBindings output >>= checkConditionOutput
-        "constructor-action-layout" -> checkConstructorLayout output
+        "constructor-action-layout" -> generatedBindings output >>= checkConstructorLayout
         "paper-strict-scalars" -> generatedBindings output >>= checkPaperScalarOutput
         "anf-demand" -> checkTerminalDoBlocks output "chooseM"
         "manual-terminal-do" -> mapM_ (checkTerminalDoBlocks output) ["chooseM", "localM"]
@@ -53,43 +53,6 @@ checkGeneratedArtifacts label artifacts = do
     root = ReferenceRunner.generatedDirectory artifacts
     output = root </> "Generated.hs"
     listInspection target = checkParameterInspection output target 1 ["NilT", "ConsT"]
-
--- Compare two constructor trees of different depths. Sibling action definitions
--- add width to the source; nesting a new do/let per constructor adds depth.
-checkConstructorLayout :: FilePath -> IO ()
-checkConstructorLayout output = do
-    select <- generatedBindings output
-    let inspect target = do
-            body <- m_grhss <$> select target
-            let locals = [unLoc n | FunBind { fun_id = n } <- collectAst body :: [HsBind GhcPs]]
-                actions = suspensions body
-                uses = [name | action <- actions,
-                        Just name <- [expressionVariable (fst (application action))]]
-            unless (any (`elem` locals) uses) $
-                fail (target ++ ": expected a local action passed to M.lazy")
-            -- In these fixtures every compound child is a constructor. Branch
-            -- captures stay in scope in sibling definitions inside that branch.
-            unless (all (null . suspensions) actions) $
-                fail (target ++ ": a suspended constructor still contains inline field allocations")
-            pure (blockDepth body)
-    _ <- inspect "sampleM"
-    _ <- inspect "branchM"
-    shallow <- inspect "shallowM"
-    deep <- inspect "deepM"
-    when (deep > shallow) $
-        fail ("constructor layout gets deeper with the input: shallow=" ++
-              show shallow ++ ", deep=" ++ show deep)
-  where
-    suspensions :: Data a => a -> [LHsExpr GhcPs]
-    suspensions tree =
-        [action | expr <- collectAst tree, Just [action] <- [arguments "M.lazy" expr]]
-    blockDepth :: Data a => a -> Int
-    blockDepth tree = level + maximum (0 : gmapQ blockDepth tree)
-      where
-        level = case cast tree :: Maybe (HsExpr GhcPs) of
-            Just HsDo{} -> 1
-            Just HsLet{} -> 1
-            _ -> 0
 
 -- Check maintained example sources separately. Generated-output warning checks
 -- retain their existing, explicitly bounded generated-warnings* scope.

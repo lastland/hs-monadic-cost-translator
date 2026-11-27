@@ -269,9 +269,10 @@ approximationsM ::
   M.Th Double -> M.Th Double -> M.MemoristM (L.ListT Double)
 approximationsM n x
   = do (M.tick :: M.MemoristM ())
-       arg1 <- M.lazy
-                 (do arg3 <- M.lazy (nextM (n :: M.Th Double) (x :: M.Th Double))
-                     approximationsM (n :: M.Th Double) arg3)
+       let compute0
+             = do arg3 <- M.lazy (nextM (n :: M.Th Double) (x :: M.Th Double))
+                  approximationsM (n :: M.Th Double) arg3
+       arg1 <- M.lazy compute0
        pure (L.ConsT (x :: M.Th Double) arg1)
 
 sqrtNRM ::

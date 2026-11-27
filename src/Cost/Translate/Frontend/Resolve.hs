@@ -2,6 +2,7 @@ module Cost.Translate.Frontend.Resolve
     ( resolve
     , resolveAt
     , functionResolver
+    , constructorResolver
     , remainingArity
     , resolvedConstructor
     , booleanConstant
@@ -9,6 +10,7 @@ module Cost.Translate.Frontend.Resolve
 
 import Cost.Translate.Callable (callArity)
 import Cost.Translate.Frontend.Environment
+import Cost.Translate.Frontend.Expression.ConstructorSites (Lookup (..))
 import Cost.Translate.Frontend.Syntax (builtin)
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (primitiveAdapter)
@@ -81,6 +83,14 @@ functionResolver env name = case resolve env name of
     Just (Function fn count) -> Just (O.v fn, count)
     Just (Adapter fn count) -> Just (fn, count)
     _ -> Nothing
+
+constructorResolver :: Env -> Lookup
+constructorResolver env = Lookup named record
+    where
+        named = layout . resolve env
+        record n = layout (lookupEnv n env)
+        layout (Just (Constructor con count labels)) = Just (con, count, labels)
+        layout _ = Nothing
 
 resolvedConstructor :: Env -> Name -> Maybe String
 resolvedConstructor env name

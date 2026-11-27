@@ -8,6 +8,7 @@ import Cost.Translate (translateFile)
 import Data.List (isInfixOf)
 import GeneratedConstruction (checkGeneratedConstruction)
 import GeneratedFunctions (checkTopLevelFunctions, parseHaskellModule)
+import GeneratedSyntax (arguments, expressionVariable, patternVariable)
 import GHC
 import Paths_cost_translate (getDataFileName)
 import ReferenceRunner (ReferenceEnvironment, comparer)
@@ -44,11 +45,7 @@ checkFixture environment support root label = do
     owners <- ownerBindings output
     let expressions = concatMap collectAst owners :: [HsExpr GhcPs]
         calls = [pretty (unLoc name) | HsVar _ name <- expressions]
-        suspended = [pretty (unLoc producer) |
-            HsApp _ (L _ (HsVar _ allocator)) (L _ (HsVar _ producer)) <- expressions,
-            pretty (unLoc allocator) == "M.lazy"]
-    unless (length owners == 1 && "mapThunk" `elem` calls &&
-            case suspended of [producer] -> length (filter (== producer) calls) == 1; _ -> False) $
+    unless (case owners of [owner] -> singleProjectedProducer owner; _ -> False) $
         fail "captured producer must be invoked once at one lazy root"
     unless ("mapThunk" `elem` calls &&
             not (any (`elem` calls) ["sharedAt", "sharedAtBy", "M.eval", "M.value"])) $
@@ -62,6 +59,20 @@ checkFixture environment support root label = do
         (status, out, err) <- readProcessWithExitCode (comparer environment) [observed, expected] ""
         writeFile (root </> ("comparison" ++ optimization ++ ".log")) (out ++ err)
         unless (status == ExitSuccess) (fail (out ++ err))
+
+-- A structural view maps over the allocated root. A named action suspended
+-- inside the producer constructs one of its fields, not another shared root.
+singleProjectedProducer :: HsBind GhcPs -> Bool
+singleProjectedProducer owner = case roots of
+    [action] | Just producer <- expressionVariable action -> length (filter (== producer) referenced) == 1
+    _ -> False
+  where
+    referenced = [unLoc name | HsVar _ name <- collectAst owner :: [HsExpr GhcPs]]
+    projected = [anchor | expr <- collectAst owner, Just [_, input] <- [arguments "mapThunk" expr],
+                 Just anchor <- [expressionVariable input]]
+    roots = [action | L _ (BindStmt _ pat rhs) <- collectAst owner :: [ExprLStmt GhcPs],
+             Just slot <- [patternVariable pat], slot `elem` projected,
+             Just [action] <- [arguments "M.lazy" rhs]]
 
 checkControl :: FilePath -> FilePath -> IO ()
 checkControl sandbox fixture = do
