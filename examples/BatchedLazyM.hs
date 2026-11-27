@@ -445,11 +445,12 @@ dequeueM arg0
                  case matched'' of
                    L.NilT -> pure M.NothingT
                    L.ConsT x front
-                     -> do arg0' <- M.lazy
-                                      (do arg2 <- M.lazy
-                                                    (do arg3 <- M.lazy (pure (BatchedT front rear))
-                                                        checkM arg3)
-                                          pure (M.PairT x arg2))
+                     -> do let build1
+                                 = do arg2 <- M.lazy
+                                                (do arg3 <- M.lazy (pure (BatchedT front rear))
+                                                    checkM arg3)
+                                      pure (M.PairT x arg2)
+                           arg0' <- M.lazy build1
                            pure (M.JustT arg0')
 
 enqueueM ::

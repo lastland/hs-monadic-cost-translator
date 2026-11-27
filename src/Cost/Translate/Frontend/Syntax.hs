@@ -11,6 +11,8 @@ module Cost.Translate.Frontend.Syntax
     , fieldPath
     , stringPattern
     , argumentKey
+    , listKey
+    , constructorActionKey
     , explicitScopes
     , plainRhs
     ) where
@@ -103,6 +105,12 @@ patternRoot pattern' index =
 
 argumentKey :: LHsExpr GhcRn -> String
 argumentKey expression = actionKey "argument" (getLocA expression)
+
+listKey :: LHsExpr GhcRn -> Int -> String
+listKey expression depth = argumentKey expression ++ "_list" ++ show depth
+
+constructorActionKey :: String -> String
+constructorActionKey = ("build_" ++)
 
 fieldPath :: String -> Int -> String
 fieldPath path index = path ++ "_field" ++ show index

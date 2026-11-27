@@ -500,25 +500,25 @@ readNestedM arg0
 
 sampleM :: M.MemoristM Integer
 sampleM
-  = do arg0 <- M.lazy
-                 (do arg1 <- M.lazy
-                               (do arg2 <- M.lazy
-                                             (do arg3 <- M.lazy (pure (7 :: Integer))
-                                                 arg4 <- M.lazy
-                                                           (do arg5 <- M.lazy (pure (8 :: Integer))
-                                                               arg6 <- M.lazy
-                                                                         (do arg7 <- M.lazy
-                                                                                       (pure
-                                                                                          (9 ::
-                                                                                             Integer))
-                                                                             arg8 <- M.lazy
-                                                                                       (pure L.NilT)
-                                                                             pure
-                                                                               (L.ConsT arg7 arg8))
-                                                               pure (L.ConsT arg5 arg6))
-                                                 pure (L.ConsT arg3 arg4))
-                                   pure (EndT arg2))
-                     pure (MoreT arg1))
+  = do let build5
+             = do arg7 <- M.lazy (pure (9 :: Integer))
+                  arg8 <- M.lazy (pure L.NilT)
+                  pure (L.ConsT arg7 arg8)
+           build4
+             = do arg5 <- M.lazy (pure (8 :: Integer))
+                  arg6 <- M.lazy build5
+                  pure (L.ConsT arg5 arg6)
+           build3
+             = do arg3 <- M.lazy (pure (7 :: Integer))
+                  arg4 <- M.lazy build4
+                  pure (L.ConsT arg3 arg4)
+           build2
+             = do arg2 <- M.lazy build3
+                  pure (EndT arg2)
+           build1
+             = do arg1 <- M.lazy build2
+                  pure (MoreT arg1)
+       arg0 <- M.lazy build1
        readNestedM arg0
 
 treeSumM ::
@@ -551,18 +551,20 @@ totalM x
 deepM :: forall (t :: Type). Num t => M.Th t -> M.MemoristM t
 deepM x
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy
-                 (do arg2 <- M.lazy
-                               (do arg4 <- M.lazy
-                                             (do arg8 <- M.lazy (pure 1)
-                                                 xValue <- M.force x
-                                                 rhs <- M.force arg8
-                                                 pure (xValue + rhs))
-                                   arg5 <- M.lazy (pure LeafT)
-                                   arg6 <- M.lazy (pure LeafT)
-                                   pure (NodeT arg4 arg5 arg6))
-                     arg3 <- M.lazy (pure LeafT)
-                     pure (NodeT x arg2 arg3))
+       let build2
+             = do arg4 <- M.lazy
+                            (do arg8 <- M.lazy (pure 1)
+                                xValue <- M.force x
+                                rhs <- M.force arg8
+                                pure (xValue + rhs))
+                  arg5 <- M.lazy (pure LeafT)
+                  arg6 <- M.lazy (pure LeafT)
+                  pure (NodeT arg4 arg5 arg6)
+           build1
+             = do arg2 <- M.lazy build2
+                  arg3 <- M.lazy (pure LeafT)
+                  pure (NodeT x arg2 arg3)
+       arg0 <- M.lazy build1
        treeSumM arg0
 
 growM :: forall (t :: Type). M.Th t -> M.MemoristM (TreeT t)

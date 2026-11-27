@@ -59,8 +59,7 @@ planNames datatypes globalNames layouts specialized syntax =
     let binds = collect syntax :: [LHsBind GhcRn]
         schemas = planNativeSchemas globalNames datatypes
         schemaNames = nativeSchemaNames schemas
-        reserved =
-            Set.unions [globalNames, fixedReservedNames, schemaNames]
+        reserved = Set.unions [globalNames, fixedReservedNames, schemaNames]
         binders = sourceBinders syntax binds
         (locals, afterLocals) = assignBinders reserved binders
         (parameters, afterParameters) =
@@ -71,6 +70,7 @@ planNames datatypes globalNames layouts specialized syntax =
         (actions, afterActions) =
             assignActions afterArguments Map.empty Map.empty $
                 sourceActions exprs syntax
+                    ++ map (constructorActionKey . fst) sites
         roots = patternRoots syntax
         fieldKeys = nub (concatMap (uncurry (plannedFieldKeys layouts)) roots)
         (fields, afterFields) = assignFields afterActions fieldKeys
@@ -157,12 +157,12 @@ expressionSites layouts expression = case unLoc expression of
                     (Map.lookup (unLoc name) layouts)
          in [(key, count)]
     ExplicitList _ elements ->
-        [ (key ++ "_list" ++ show depth, 2)
+        [ (listKey expression depth, 2)
         | depth <- [0 .. length elements - 1]
         ]
     _ -> []
     where
-        key = actionKey "argument" (getLocA expression)
+        key = argumentKey expression
 
 sourceActions :: (Data a) => [LHsExpr GhcRn] -> a -> [String]
 sourceActions exprs syntax =

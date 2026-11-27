@@ -426,11 +426,13 @@ summedFromLeftM x
   = do (M.tick :: M.MemoristM ())
        arg0 <- M.lazy (pure addM)
        arg1 <- M.lazy (pure 0)
-       arg2 <- M.lazy
-                 (do arg4 <- M.lazy
-                               (do arg6 <- M.lazy (pure L.NilT)
-                                   pure (L.ConsT x arg6))
-                     pure (L.ConsT x arg4))
+       let build2
+             = do arg6 <- M.lazy (pure L.NilT)
+                  pure (L.ConsT x arg6)
+           build1
+             = do arg4 <- M.lazy build2
+                  pure (L.ConsT x arg4)
+       arg2 <- M.lazy build1
        foldlT arg0 arg1 arg2
 
 zippedM :: forall (a :: Type). Num a => M.Th a -> M.MemoristM a

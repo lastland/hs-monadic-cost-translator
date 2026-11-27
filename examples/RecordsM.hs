@@ -558,16 +558,16 @@ nestedM x
   = do (M.tick :: M.MemoristM ())
        arg0 <- M.lazy
                  (do arg1 <- M.lazy
-                               (do arg2 <- M.lazy
-                                             (do arg3 <- M.lazy
-                                                           (do arg4 <- M.lazy
-                                                                         (do arg6 <- M.lazy
-                                                                                       (pure
-                                                                                          (error
-                                                                                             "source undefined"))
-                                                                             pure (M.PairT x arg6))
-                                                               pure (EndT arg4))
-                                                 pure (MoreT arg3))
+                               (do let build5
+                                         = do arg6 <- M.lazy (pure (error "source undefined"))
+                                              pure (M.PairT x arg6)
+                                       build4
+                                         = do arg4 <- M.lazy build5
+                                              pure (EndT arg4)
+                                       build3
+                                         = do arg3 <- M.lazy build4
+                                              pure (MoreT arg3)
+                                   arg2 <- M.lazy build3
                                    readPairM arg2)
                      pure (M.JustT arg1))
        readMaybeM arg0

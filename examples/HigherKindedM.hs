@@ -748,43 +748,47 @@ nestedM ::
   forall (t :: Type). Num t => M.Th t -> M.MemoristM (NestT L.ListT)
 nestedM n
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy
-                 (do arg1 <- M.lazy
-                               (do arg2 <- M.lazy
-                                             (do arg4 <- M.lazy
-                                                           (do arg6 <- M.lazy (pure 1)
-                                                               nValue <- M.force n
-                                                               rhs <- M.force arg6
-                                                               pure (nValue + rhs))
-                                                 nestedM arg4)
-                                   arg3 <- M.lazy (pure L.NilT)
-                                   pure (L.ConsT arg2 arg3))
-                     pure (M.JustT arg1))
+       let build2
+             = do arg2 <- M.lazy
+                            (do arg4 <- M.lazy
+                                          (do arg6 <- M.lazy (pure 1)
+                                              nValue <- M.force n
+                                              rhs <- M.force arg6
+                                              pure (nValue + rhs))
+                                nestedM arg4)
+                  arg3 <- M.lazy (pure L.NilT)
+                  pure (L.ConsT arg2 arg3)
+           build1
+             = do arg1 <- M.lazy build2
+                  pure (M.JustT arg1)
+       arg0 <- M.lazy build1
        pure (NestT arg0)
 
 forestM ::
   forall (t :: Type). Num t => M.Th t -> M.MemoristM (FixT L.ListT)
 forestM n
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy
-                 (do arg1 <- M.lazy
-                               (do arg5 <- M.lazy
-                                             (do arg7 <- M.lazy (pure 1)
-                                                 nValue <- M.force n
-                                                 rhs <- M.force arg7
-                                                 pure (nValue + rhs))
-                                   forestM arg5)
-                     arg2 <- M.lazy
-                               (do arg3 <- M.lazy
-                                             (do arg8 <- M.lazy
-                                                           (do arg10 <- M.lazy (pure 2)
-                                                               nValue' <- M.force n
-                                                               rhs' <- M.force arg10
-                                                               pure (nValue' + rhs'))
-                                                 forestM arg8)
-                                   arg4 <- M.lazy (pure L.NilT)
-                                   pure (L.ConsT arg3 arg4))
-                     pure (L.ConsT arg1 arg2))
+       let build2
+             = do arg3 <- M.lazy
+                            (do arg8 <- M.lazy
+                                          (do arg10 <- M.lazy (pure 2)
+                                              nValue' <- M.force n
+                                              rhs' <- M.force arg10
+                                              pure (nValue' + rhs'))
+                                forestM arg8)
+                  arg4 <- M.lazy (pure L.NilT)
+                  pure (L.ConsT arg3 arg4)
+           build1
+             = do arg1 <- M.lazy
+                            (do arg5 <- M.lazy
+                                          (do arg7 <- M.lazy (pure 1)
+                                              nValue <- M.force n
+                                              rhs <- M.force arg7
+                                              pure (nValue + rhs))
+                                forestM arg5)
+                  arg2 <- M.lazy build2
+                  pure (L.ConsT arg1 arg2)
+       arg0 <- M.lazy build1
        pure (InT arg0)
 
 firstListedM ::
@@ -803,9 +807,10 @@ wrapM ::
   forall (a :: Type). M.Th a -> M.MemoristM (HigherT L.ListT a)
 wrapM x
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy
-                 (do arg2 <- M.lazy (pure L.NilT)
-                     pure (L.ConsT x arg2))
+       let build1
+             = do arg2 <- M.lazy (pure L.NilT)
+                  pure (L.ConsT x arg2)
+       arg0 <- M.lazy build1
        pure (HigherT arg0)
 
 listedM :: forall (a :: Type). M.Th a -> M.MemoristM a

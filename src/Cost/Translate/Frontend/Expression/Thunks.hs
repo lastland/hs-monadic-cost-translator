@@ -1,7 +1,7 @@
 module Cost.Translate.Frontend.Expression.Thunks
     ( emitVariable
     , emitLiteral
-    , annotateExpression
+    , annotateAction
     , reuseThunk
     , scopedAnnotation
     , suspendArgument
@@ -88,6 +88,15 @@ annotateExpression env wrapper allowFree located code =
             | allowFree || not (hasFreeVariables ty) ->
                 O.ann code (O.tc wrapper [rendered])
         _ -> code
+
+annotateAction ::
+    Env -> LHsExpr GhcRn -> LHsSigWcType GhcRn -> O.Expr -> O.Expr
+annotateAction env expr signature =
+    annotateExpression
+        env
+        "M.MemoristM"
+        (not (hasFreshAnnotationVariables signature))
+        expr
 
 reuseThunk :: Env -> LHsExpr GhcRn -> Maybe O.Expr
 reuseThunk env expression = case unLoc expression of

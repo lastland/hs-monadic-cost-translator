@@ -1,5 +1,7 @@
 module Cost.Translate.Frontend.Expression.Arguments
-    ( fieldThunk
+    ( Argument
+    , Prepare
+    , fieldThunk
     , applyArguments
     ) where
 

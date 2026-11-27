@@ -264,13 +264,15 @@ observedM x
                                (do arg4 <- M.lazy (pure 'a')
                                    tagM arg4)
                      arg3 <- M.lazy
-                               (do arg5 <- M.lazy
-                                             (do arg6 <- M.lazy (pure 'a')
-                                                 arg7 <- M.lazy
-                                                           (do arg8 <- M.lazy (pure 'b')
-                                                               arg9 <- M.lazy (pure L.NilT)
-                                                               pure (L.ConsT arg8 arg9))
-                                                 pure (L.ConsT arg6 arg7))
+                               (do let build5
+                                         = do arg8 <- M.lazy (pure 'b')
+                                              arg9 <- M.lazy (pure L.NilT)
+                                              pure (L.ConsT arg8 arg9)
+                                       build4
+                                         = do arg6 <- M.lazy (pure 'a')
+                                              arg7 <- M.lazy build5
+                                              pure (L.ConsT arg6 arg7)
+                                   arg5 <- M.lazy build4
                                    namedM arg5)
                      lhs' <- M.force arg2
                      rhs' <- M.force arg3

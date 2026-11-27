@@ -76,6 +76,7 @@ library translator-internal
         Cost.Translate.Frontend.Environment
         Cost.Translate.Frontend.Expression.Arguments
         Cost.Translate.Frontend.Expression.Conditions
+        Cost.Translate.Frontend.Expression.Constructors
         Cost.Translate.Frontend.Expression.Evidence
         Cost.Translate.Frontend.Expression.Scalar
         Cost.Translate.Frontend.Expression.Thunks
