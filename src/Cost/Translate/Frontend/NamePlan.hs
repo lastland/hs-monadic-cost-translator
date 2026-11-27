@@ -162,9 +162,7 @@ expressionSites layouts expression = case unLoc expression of
                     (Map.lookup (unLoc name) layouts)
          in [(key, count)]
     ExplicitList _ elements ->
-        [ (listKey expression depth, 2)
-        | depth <- [0 .. length elements - 1]
-        ]
+        [(cell, 2) | (cell, _) <- listCellKeys expression elements]
     _ -> []
     where
         key = argumentKey expression

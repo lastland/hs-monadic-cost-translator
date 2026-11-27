@@ -3,7 +3,7 @@ module Case (probes) where
 import Control.Monad (replicateM_, (>=>))
 import qualified Example as Source
 import Generated
-    ( NestedT(..), PacketT(..), branchM, computedFieldM, deepM, longListM
+    ( NestedT(..), PacketT(..), alternatingShortM, alternatingLongM, branchM, computedFieldM, deepM, functionalFieldM, longListM
     , sampleM, scopedFieldM, shallowM, siblingArgumentsM
     )
 import qualified Memorist.Data.List as L
@@ -31,7 +31,12 @@ probes =
     , demanded "scoped-field/both-elements-skip-input"
         (\_ v -> M.abstract v :: Maybe (Maybe [Maybe Int])) (const M.fullDemand)
         (\s -> costed (width s + 1) (error "scoped input demanded") >>= scopedFieldM)
-    ] ++ concatMap nestChecks
+    , scalarSource "functional-field/force-or-apply"
+        (\s -> if leftDemand s then head (Source.functionalField [number s]) else 0) functional
+    , snapshot "functional-field/application-paths" (\s -> M.runM (functional s) M.nzero)
+    ] ++ [ snapshot label (\s -> M.runM (costed (width s + 1) (number s) >>= make) M.nzero)
+         | (label, make) <- [("alternating-short/full-run", alternatingShortM), ("alternating-long/full-run", alternatingLongM)]
+         ] ++ concatMap nestChecks
         [ ("shallow", Source.shallow, shallowM), ("deep", Source.deep, deepM)
         , ("long-list", Source.longList, longListM) ]
 
@@ -72,6 +77,14 @@ siblings s = do
     x <- costed (width s + 1) (number s)
     y <- costed (width s + 2) (other s)
     siblingArgumentsM x y
+
+-- The source strictly binds the closure even when no list element is read.
+-- Only applying it may enter bump or demand the callback argument.
+functional :: Sample -> M.MemoristM Int
+functional s = do
+    let value = if leftDemand s then number s else error "callback ran early"
+    items <- M.fromPure1 functionalFieldM [value]
+    if leftDemand s then forceHead items else pure 0
 
 option :: Sample -> Maybe Int
 option s = if leftDemand s then Just (other s) else Nothing

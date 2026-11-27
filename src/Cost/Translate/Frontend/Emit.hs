@@ -270,7 +270,7 @@ emitExpr :: Env -> LHsExpr GhcRn -> Either String O.Expr
 emitExpr env located
     | Just act <- returningCondition emitThunk emitExpr env located = act
     | Just act <- returningScalar emitThunk env located = act
-    | Just act <- emitConstruction env (emitExpr env) located = act
+    | Just act <- emitCallOrConstruction env (emitExpr env) located = act
 emitExpr env located = case unLoc located of
     HsOverLit _ literal -> Right (emitLiteral env located literal)
     HsLit _ (HsChar _ c) -> Right (O.ret (O.char c))
@@ -307,12 +307,8 @@ emitApplication env located = case unLoc fun of
         | builtin (unLoc name) "GHC.Internal.Err" "error"
         , [L _ (HsLit _ (HsString _ text))] <- args ->
             Right (O.ret (failureExpr (unpackFS text)))
-    HsRecSel _ field
-        | Just (fn, _) <- functionResolver env (fieldName field)
-        , length args == 1 ->
-            applyArguments env suspend located (O.app fn) args
     HsVar _ name
-        | Just (fn, count) <- functionResolver env (unLoc name)
+        | Just (Adapter fn count) <- resolve env (unLoc name)
         , length args <= count ->
             let wrap = if length args == count then id else O.ret
              in applyArguments env suspend located (wrap . O.app fn) args
@@ -339,7 +335,7 @@ emitOperator env located left operator right = case unLoc operator of
         | isComposition (unLoc name) ->
             emitCallable (partialName env) resolver (emitThunk env) located
     HsVar _ name
-        | Just (fn, 2) <- functionResolver env (unLoc name) ->
+        | Just (Adapter fn 2) <- resolve env (unLoc name) ->
             applyArguments env (emitThunk env) located (O.app fn) [left, right]
     HsVar _ name -> unsupportedCall "operator" located (unLoc name)
     _ -> unsupportedExpression located

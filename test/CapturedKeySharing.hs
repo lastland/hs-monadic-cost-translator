@@ -3,12 +3,13 @@
 module CapturedKeySharing (checkCapturedKeySharing) where
 
 import ConstructionAst (collectAst, pretty)
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, unless, when)
 import Cost.Translate (translateFile)
 import Data.List (isInfixOf)
+import Data.Maybe (mapMaybe)
 import GeneratedConstruction (checkGeneratedConstruction)
 import GeneratedFunctions (checkTopLevelFunctions, parseHaskellModule)
-import GeneratedSyntax (arguments, expressionVariable, patternVariable)
+import GeneratedSyntax (arguments, expressionVariable, patternVariable, valueBinding)
 import GHC
 import Paths_cost_translate (getDataFileName)
 import ReferenceRunner (ReferenceEnvironment, comparer)
@@ -47,8 +48,7 @@ checkFixture environment support root label = do
         calls = [pretty (unLoc name) | HsVar _ name <- expressions]
     unless (case owners of [owner] -> singleProjectedProducer owner; _ -> False) $
         fail "captured producer must be invoked once at one lazy root"
-    unless ("mapThunk" `elem` calls &&
-            not (any (`elem` calls) ["sharedAt", "sharedAtBy", "M.eval", "M.value"])) $
+    when (any (`elem` calls) ["sharedAt", "sharedAtBy", "M.eval", "M.value"]) $
         fail "captured producer must use the inferred native root and structural views, not the legacy evaluator"
     checkGeneratedConstruction output
     writeFile (root </> "whole-publication-passed.log") "Complete construction check passed.\n"
@@ -60,19 +60,27 @@ checkFixture environment support root label = do
         writeFile (root </> ("comparison" ++ optimization ++ ".log")) (out ++ err)
         unless (status == ExitSuccess) (fail (out ++ err))
 
--- A structural view maps over the allocated root. A named action suspended
--- inside the producer constructs one of its fields, not another shared root.
+-- Trace the two views consumed by the fixture, ignoring mapThunk calls that
+-- convert fields inside a view. Both arguments must reach the same allocation.
 singleProjectedProducer :: HsBind GhcPs -> Bool
-singleProjectedProducer owner = case roots of
-    [action] | Just producer <- expressionVariable action -> length (filter (== producer) referenced) == 1
+singleProjectedProducer owner = case traverse (root [] False) inputs of
+    Just (first@(_, producer) : rest) -> all (== first) rest && length (filter (== producer) referenced) == 1
     _ -> False
   where
+    inputs = concat [[left, right] | expr <- collectAst owner,
+                     Just [_, left, right] <- [arguments "selectM" expr]]
     referenced = [unLoc name | HsVar _ name <- collectAst owner :: [HsExpr GhcPs]]
-    projected = [anchor | expr <- collectAst owner, Just [_, input] <- [arguments "mapThunk" expr],
-                 Just anchor <- [expressionVariable input]]
-    roots = [action | L _ (BindStmt _ pat rhs) <- collectAst owner :: [ExprLStmt GhcPs],
-             Just slot <- [patternVariable pat], slot `elem` projected,
-             Just [action] <- [arguments "M.lazy" rhs]]
+    aliases = mapMaybe valueBinding (collectAst owner)
+    allocations = [(slot, action) | L _ (BindStmt _ pat rhs) <- collectAst owner :: [ExprLStmt GhcPs],
+                   Just slot <- [patternVariable pat], Just [action] <- [arguments "M.lazy" rhs]]
+    root seen mapped expr
+        | Just [_, input] <- arguments "mapThunk" expr = root seen True input
+        | Just n <- expressionVariable expr, n `notElem` seen =
+            case ([rhs | (alias, rhs) <- aliases, alias == n], [a | (slot, a) <- allocations, slot == n]) of
+                ([rhs], []) -> root (n : seen) mapped rhs
+                ([], [a]) | mapped -> (n,) <$> expressionVariable a
+                _ -> Nothing
+        | otherwise = Nothing
 
 checkControl :: FilePath -> FilePath -> IO ()
 checkControl sandbox fixture = do

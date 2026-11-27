@@ -1,4 +1,4 @@
-{-# LANGUAGE RankNTypes, ScopedTypeVariables #-}
+{-# LANGUAGE BangPatterns, RankNTypes, ScopedTypeVariables #-}
 module Example where
 
 data Nested a = End a | More (Nested a)
@@ -39,5 +39,26 @@ readSiblings [x] (y : _) = x - y
 siblingArguments :: Int -> Int -> Int
 siblingArguments x y = readSiblings [x] [y]
 
-scopedField :: forall p. p -> Maybe (Maybe [Maybe p])
-scopedField _ = Just (Just [Nothing :: Maybe a, Nothing] :: forall a. Maybe [Maybe a])
+absent :: a -> Maybe b
+absent _ = Nothing
+
+scopedField :: p -> Maybe (Maybe [Maybe Int])
+scopedField x =
+    let inner :: forall a. a -> Maybe (Maybe [Maybe Int])
+        inner y = Just (Just [absent (y :: a) :: Maybe b, Nothing] :: forall b. Maybe [Maybe b])
+    in inner x
+
+peel :: Maybe Int -> Int
+peel (Just x) = x
+peel Nothing = 0
+
+alternatingShort, alternatingLong :: Int -> Int
+alternatingShort x = peel (Just (peel (Just x)))
+alternatingLong x = peel (Just (peel (Just (peel (Just (peel (Just (peel (Just x)))))))))
+
+bump :: Int -> Int
+bump x = x + 1
+
+functionalField :: [Int] -> [Int]
+functionalField xs = case Just (bump . bump) of
+    Just f -> let !ready = f in map ready xs

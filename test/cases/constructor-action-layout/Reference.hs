@@ -1,9 +1,10 @@
 module Generated
     ( NestedT(..), PacketT(..), sampleM, shallowM, deepM, longListM, branchM
-    , computedFieldM, siblingArgumentsM, scopedFieldM
+    , computedFieldM, siblingArgumentsM, scopedFieldM, alternatingShortM, alternatingLongM, functionalFieldM
     ) where
 
 import qualified Memorist.Data.List as L
+import qualified Memorist.Example.List as ML
 import qualified Memorist.Memorist as M
 
 data NestedT a = EndT (M.Th a) | MoreT (M.Th (NestedT a))
@@ -93,8 +94,38 @@ siblingArgumentsM x y = do
     cell (L.ConsT h t) = (h, t)
     cell L.NilT = error "expected a nonempty list"
 
-scopedFieldM :: M.Th p -> M.MemoristM (M.MaybeT (M.MaybeT (L.ListT (M.MaybeT p))))
-scopedFieldM _ = M.tick >> (M.JustT <$> M.lazy inner)
+scopedFieldM :: M.Th p -> M.MemoristM (M.MaybeT (M.MaybeT (L.ListT (M.MaybeT Int))))
+scopedFieldM _ = M.tick >> M.tick >> (M.JustT <$> M.lazy inner)
   where
-    inner = M.JustT <$> M.lazy (cell (cell (pure L.NilT)))
-    cell rest = L.ConsT <$> M.lazy (pure M.NothingT) <*> M.lazy rest
+    inner = M.JustT <$> M.lazy
+        (L.ConsT <$> M.lazy (M.tick >> pure M.NothingT) <*> M.lazy (M.reprM [Nothing :: Maybe Int]))
+
+alternatingShortM, alternatingLongM :: M.Th Int -> M.MemoristM Int
+alternatingShortM = alternating 2
+alternatingLongM = alternating 5
+
+alternating :: Int -> M.Th Int -> M.MemoristM Int
+alternating layers x = M.tick >> go layers
+  where
+    go n = do
+        box <- M.lazy (if n == 1 then pure (M.JustT x) else M.JustT <$> M.lazy (go (n - 1)))
+        M.tick -- peel
+        value <- M.force box
+        case value of
+            M.JustT field -> M.force field
+            M.NothingT -> pure 0
+
+functionalFieldM :: M.Th (L.ListT Int) -> M.MemoristM (L.ListT Int)
+functionalFieldM xs = do
+    M.tick
+    box <- M.lazy (M.JustT <$> M.lazy (pure composed))
+    value <- M.force box
+    case value of
+        M.JustT f -> do
+            ready <- M.lazy (M.force f)
+            callback <- M.force ready
+            callback `seq` ML.mapMM ready xs
+        M.NothingT -> error "expected a function"
+  where
+    composed x = M.lazy (bump x) >>= bump
+    bump x = M.tick >> ((+ 1) <$> M.force x)

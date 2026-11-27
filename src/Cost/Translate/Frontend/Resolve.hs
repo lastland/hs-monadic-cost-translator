@@ -85,10 +85,13 @@ functionResolver env name = case resolve env name of
     _ -> Nothing
 
 constructorResolver :: Env -> Lookup
-constructorResolver env = Lookup named record
+constructorResolver env = Lookup named record adapter
     where
         named = layout . resolve env
         record n = layout (lookupEnv n env)
+        adapter n = case resolve env n of
+            Just Adapter {} -> True
+            _ -> False
         layout (Just (Constructor con count labels)) = Just (con, count, labels)
         layout _ = Nothing
 

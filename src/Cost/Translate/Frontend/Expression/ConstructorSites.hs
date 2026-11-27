@@ -15,7 +15,11 @@ import GHC.Types.Basic (Boxity (..))
 
 type Expression = LHsExpr GhcRn
 type Resolve = Name -> Maybe (String, Int, [Name])
-data Lookup = Lookup {namedLayout :: Resolve, recordLayout :: Resolve}
+data Lookup = Lookup
+    { namedLayout :: Resolve
+    , recordLayout :: Resolve
+    , adapterValue :: Name -> Bool
+    }
 
 data Site
     = Fields String [Maybe Expression]
@@ -56,7 +60,7 @@ constructionKeys lookupCon expr = case constructorSite lookupCon expr of
     Just (Fields _ fields) ->
         constructorActionKey (argumentKey expr) : computed (catMaybes fields)
     Just (Cells xs) ->
-        [constructorActionKey (listKey expr i) | i <- [0 .. length xs - 1]]
+        [constructorActionKey key | (key, _) <- listCellKeys expr xs]
             ++ computed xs
     _ -> []
     where
@@ -64,7 +68,7 @@ constructionKeys lookupCon expr = case constructorSite lookupCon expr of
         candidate field = case unLoc field of
             HsPar _ inner -> candidate inner
             ExprWithTySig _ inner _ -> candidate inner
-            HsVar {} -> False
+            HsVar _ name -> adapterValue lookupCon (unLoc name)
             HsLit {} -> False
             HsOverLit {} -> False
             _ -> isNothing (constructorSite lookupCon field)

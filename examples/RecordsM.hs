@@ -556,17 +556,17 @@ readPairM arg0
 nestedM :: forall (a :: Type). M.Th a -> M.MemoristM a
 nestedM x
   = do (M.tick :: M.MemoristM ())
-       let compute0
-             = do let build3
-                        = do arg6 <- M.lazy (pure (error "source undefined"))
-                             pure (M.PairT x arg6)
-                      build2
-                        = do arg4 <- M.lazy build3
-                             pure (EndT arg4)
-                      build1
-                        = do arg3 <- M.lazy build2
-                             pure (MoreT arg3)
-                  arg2 <- M.lazy build1
+       let build3
+             = do arg6 <- M.lazy (pure (error "source undefined"))
+                  pure (M.PairT x arg6)
+           build2
+             = do arg4 <- M.lazy build3
+                  pure (EndT arg4)
+           build1
+             = do arg3 <- M.lazy build2
+                  pure (MoreT arg3)
+           compute0
+             = do arg2 <- M.lazy build1
                   readPairM arg2
            build0
              = do arg1 <- M.lazy compute0
