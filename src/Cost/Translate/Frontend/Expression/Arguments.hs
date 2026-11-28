@@ -1,9 +1,15 @@
 module Cost.Translate.Frontend.Expression.Arguments
-    ( fieldThunk
-    , applyArguments
+    ( Argument
+    , FieldAction (..)
+    , Prepare
+    , PrepareIn
+    , Render
+    , ordinaryCall
+    , renderCall
+    , fieldAction
     ) where
 
-import Control.Monad (zipWithM)
+import Control.Monad (guard)
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Thunks
@@ -13,67 +19,74 @@ import Cost.Translate.Frontend.Expression.Thunks
     )
 import Cost.Translate.Frontend.Expression.Values (pureScalar)
 import Cost.Translate.Frontend.Resolve (resolve)
-import Cost.Translate.Frontend.Syntax (argumentKey)
+import Cost.Translate.Frontend.Syntax (argumentKey, fieldName)
 import Cost.Translate.Output qualified as O
 import Data.Maybe (isNothing)
 import GHC
 
 type Argument = ([O.Stmt], O.Expr)
-type Prepare = String -> LHsExpr GhcRn -> Either String Argument
+data FieldAction = FieldAction
+    { prerequisites :: [O.Stmt]
+    , actionBody :: O.Expr
+    }
+type PrepareIn m = String -> LHsExpr GhcRn -> m Argument
+type Prepare = PrepareIn (Either String)
+type Render = Env -> LHsExpr GhcRn -> Either String O.Expr
 
-prepareArguments ::
-    Env ->
-    Prepare ->
-    LHsExpr GhcRn ->
-    [LHsExpr GhcRn] ->
-    Either String [Argument]
-prepareArguments env prepare site args =
-    zipWithM prepare (argumentNames env (argumentKey site) (length args)) args
+type Input = (String, LHsExpr GhcRn)
+data Call = Call [Input] ([O.Expr] -> O.Expr) Bool
+data CallForm = PrefixCall | InfixCall | SelectorCall deriving (Eq)
 
-applyArguments ::
-    Env ->
-    Prepare ->
-    LHsExpr GhcRn ->
-    ([O.Expr] -> O.Expr) ->
-    [LHsExpr GhcRn] ->
-    Either String O.Expr
-applyArguments env prepare site finish args =
-    (`lazyArguments` finish) <$> prepareArguments env prepare site args
+inputs :: Env -> LHsExpr GhcRn -> [LHsExpr GhcRn] -> [Input]
+inputs env site args =
+    zip (argumentNames env (argumentKey site) (length args)) args
 
-fieldThunk ::
+ordinaryCall :: Env -> LHsExpr GhcRn -> Maybe Call
+ordinaryCall env site = case unLoc site of
+    HsApp {} -> case spine site of
+        (L _ (HsVar _ n), args) -> named PrefixCall (unLoc n) args
+        (L _ (HsRecSel _ f), [arg]) -> named SelectorCall (fieldName f) [arg]
+        _ -> Nothing
+    OpApp _ l (L _ (HsVar _ n)) r -> named InfixCall (unLoc n) [l, r]
+    _ -> Nothing
+    where
+        named form n args = case resolve env n of
+            Just (Function target count) ->
+                call form count (O.call target) (form /= SelectorCall) args
+            Just (Adapter fn count) ->
+                call form count (O.app fn) False args
+            _ -> Nothing
+        call form count invoke allowHoist args = do
+            let saturated = length args == count
+                wrap = if saturated then id else O.ret
+                slots = inputs env site args
+            guard (saturated || (form == PrefixCall && length args < count))
+            pure (Call slots (wrap . invoke) (saturated && allowHoist))
+
+renderCall :: (Monad m) => PrepareIn m -> Call -> m O.Expr
+renderCall prepare (Call args invoke _) =
+    (`lazyArguments` invoke) <$> traverse (uncurry prepare) args
+
+fieldAction ::
+    (Monad m) =>
     Env ->
-    Prepare ->
-    String ->
+    PrepareIn m ->
+    (LHsExpr GhcRn -> m O.Expr) ->
     LHsExpr GhcRn ->
-    Either String Argument
-fieldThunk env prepare field expr = case delayedCall env expr of
-    Just (target, args)
-        | let names = argumentNames env (argumentKey (bare expr)) (length args)
-        , let plans = zipWith plan names args
-        , any (\(outside, _) -> not (null outside)) plans -> do
-            inside <- traverse snd plans
-            let call = O.call target (map snd inside)
-                action = O.doE (concatMap fst inside) call
-                (bind, ref) = suspendArgument field action
-            pure (concatMap fst plans ++ bind, ref)
-    _ -> prepare field expr
+    m FieldAction
+fieldAction env prepare render expr = case ordinaryCall env (bare expr) of
+    Just (Call args invoke True) -> do
+        let plans = map (uncurry plan) args
+        inside <- traverse snd plans
+        pure (FieldAction (concatMap fst plans) (lazyArguments inside invoke))
+    _ -> FieldAction [] <$> render expr
     where
         plan n arg
             | isNothing (reuseThunk env arg)
             , Just value <- pureScalar env arg =
                 let (bind, ref) = suspendArgument n (O.ret value)
-                 in (bind, Right ([], ref))
+                 in (bind, pure ([], ref))
             | otherwise = ([], prepare n arg)
-
-delayedCall :: Env -> LHsExpr GhcRn -> Maybe (String, [LHsExpr GhcRn])
-delayedCall env expr = do
-    (fun, args) <- case unLoc (bare expr) of
-        HsApp {} -> Just (spine expr)
-        OpApp _ left op right -> Just (op, [left, right])
-        _ -> Nothing
-    HsVar _ name <- pure (unLoc fun)
-    Function target arity <- resolve env (unLoc name)
-    if length args == arity then Just (target, args) else Nothing
 
 bare :: LHsExpr GhcRn -> LHsExpr GhcRn
 bare expr = case unLoc expr of

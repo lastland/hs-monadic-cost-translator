@@ -262,9 +262,10 @@ splitM arg0
        case matched' of
          L.NilT -> pure L.NilT
          L.ConsT x xs
-           -> do arg0' <- M.lazy
-                            (do arg3 <- M.lazy (pure L.NilT)
-                                pure (L.ConsT x arg3))
+           -> do let build1
+                       = do arg3 <- M.lazy (pure L.NilT)
+                            pure (L.ConsT x arg3)
+                 arg0' <- M.lazy build1
                  arg1 <- M.lazy (splitM xs)
                  pure (L.ConsT arg0' arg1)
 

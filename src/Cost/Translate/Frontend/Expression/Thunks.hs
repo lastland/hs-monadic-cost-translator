@@ -1,7 +1,7 @@
 module Cost.Translate.Frontend.Expression.Thunks
     ( emitVariable
     , emitLiteral
-    , annotateExpression
+    , annotateAction
     , reuseThunk
     , scopedAnnotation
     , suspendArgument
@@ -14,9 +14,12 @@ module Cost.Translate.Frontend.Expression.Thunks
     , negatedAction
     , conditionalAction
     , emitSaturated
+    , emitSaturatedIn
     ) where
 
 import Control.Monad (guard)
+import Control.Monad.Trans.Class (MonadTrans (lift))
+import Control.Monad.Trans.Identity (IdentityT (..))
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Gates (locatedAt)
 import Cost.Translate.Frontend.NamePlan (plannedOperands)
@@ -88,6 +91,15 @@ annotateExpression env wrapper allowFree located code =
             | allowFree || not (hasFreeVariables ty) ->
                 O.ann code (O.tc wrapper [rendered])
         _ -> code
+
+annotateAction ::
+    Env -> LHsExpr GhcRn -> LHsSigWcType GhcRn -> O.Expr -> O.Expr
+annotateAction env expr signature =
+    annotateExpression
+        env
+        "M.MemoristM"
+        (not (hasFreshAnnotationVariables signature))
+        expr
 
 reuseThunk :: Env -> LHsExpr GhcRn -> Maybe O.Expr
 reuseThunk env expression = case unLoc expression of
@@ -180,7 +192,22 @@ emitSaturated ::
     LHsExpr GhcRn ->
     Destination ->
     Maybe (Either String O.Expr)
-emitSaturated env prepare located destination = do
+emitSaturated env prepare located destination =
+    runIdentityT
+        <$> emitSaturatedIn
+            env
+            (\slot expr -> IdentityT (prepare slot expr))
+            located
+            destination
+
+emitSaturatedIn ::
+    (MonadTrans t, Monad (t (Either String))) =>
+    Env ->
+    (String -> LHsExpr GhcRn -> t (Either String) ([O.Stmt], O.Expr)) ->
+    LHsExpr GhcRn ->
+    Destination ->
+    Maybe (t (Either String) O.Expr)
+emitSaturatedIn env prepare located destination = do
     (operator, operation, left, right) <- saturatedPrimitive located
     guard (isNothing (lookupEnv operator env))
     let site = argumentKey located
@@ -197,7 +224,7 @@ emitSaturated env prepare located destination = do
                         (leftName, lhs)
                         (rightName, rhs)
                 )
-        _ -> Left "primitive argument layout mismatch"
+        _ -> lift (Left "primitive argument layout mismatch")
 
 expressionEvidence :: Env -> LHsExpr GhcRn -> Maybe (Type, O.Ty)
 expressionEvidence env expression = Map.lookup location evidence

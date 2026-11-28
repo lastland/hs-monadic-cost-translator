@@ -445,11 +445,13 @@ dequeueM arg0
                  case matched'' of
                    L.NilT -> pure M.NothingT
                    L.ConsT x front
-                     -> do arg0' <- M.lazy
-                                      (do arg2 <- M.lazy
-                                                    (do arg3 <- M.lazy (pure (BatchedT front rear))
-                                                        checkM arg3)
-                                          pure (M.PairT x arg2))
+                     -> do let compute0
+                                 = do arg3 <- M.lazy (pure (BatchedT front rear))
+                                      checkM arg3
+                               build1
+                                 = do arg2 <- M.lazy compute0
+                                      pure (M.PairT x arg2)
+                           arg0' <- M.lazy build1
                            pure (M.JustT arg0')
 
 enqueueM ::
@@ -460,9 +462,10 @@ enqueueM arg0 x
        matched' <- M.force arg0
        case matched' of
          BatchedT front rear
-           -> do arg0' <- M.lazy
-                            (do arg2 <- M.lazy (pure (L.ConsT x rear))
-                                pure (BatchedT front arg2))
+           -> do let build0
+                       = do arg2 <- M.lazy (pure (L.ConsT x rear))
+                            pure (BatchedT front arg2)
+                 arg0' <- M.lazy build0
                  checkM arg0'
 
 emptyM :: forall (a :: Type). M.MemoristM (BatchedT a)

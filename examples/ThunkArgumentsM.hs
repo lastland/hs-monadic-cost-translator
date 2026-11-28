@@ -434,9 +434,10 @@ consM x xs
 listM :: forall (a :: Type). M.Th a -> M.MemoristM (L.ListT a)
 listM x
   = do (M.tick :: M.MemoristM ())
-       arg1 <- M.lazy
-                 (do arg3 <- M.lazy (pure L.NilT)
-                     pure (L.ConsT x arg3))
+       let build1
+             = do arg3 <- M.lazy (pure L.NilT)
+                  pure (L.ConsT x arg3)
+       arg1 <- M.lazy build1
        pure (L.ConsT x arg1)
 
 tupleM :: forall (a :: Type). M.Th a -> M.MemoristM (M.PairT a a)

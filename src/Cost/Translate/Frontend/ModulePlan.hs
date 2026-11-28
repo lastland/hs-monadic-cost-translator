@@ -2,7 +2,7 @@ module Cost.Translate.Frontend.ModulePlan
     ( moduleEnvironment
     , topLevelGroups
     , reservedModuleNames
-    , constructorLayouts
+    , namesFor
     , bindingSignature
     ) where
 
@@ -11,7 +11,8 @@ import Cost.Translate.Datatypes (constructors, renderType, selectors)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Evidence (ExpressionEvidence (..))
 import Cost.Translate.Frontend.Gates (bindingError, locatedAt)
-import Cost.Translate.Frontend.NamePlan (planNames)
+import Cost.Translate.Frontend.NamePlan (NamePlan, planNames)
+import Cost.Translate.Frontend.Resolve (constructorResolver)
 import Cost.Translate.Frontend.Signatures (monadicType, translatedSignatureAs)
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Names (generatedName)
@@ -77,7 +78,7 @@ moduleEnvironment strict datatypes literals types evidence scopes group =
                           ]
                     )
                 )
-                (planNames datatypes globals layouts specialized group)
+                (namesFor env globals specialized group)
                 strict
                 (explicitScopes group)
                 Map.empty
@@ -85,7 +86,6 @@ moduleEnvironment strict datatypes literals types evidence scopes group =
     where
         hints = occurrenceTypes evidence
         globals = reservedModuleNames datatypes group
-        layouts = constructorLayouts datatypes
 
 topLevelGroups :: HsGroup GhcRn -> [(RecFlag, [LHsBind GhcRn])]
 topLevelGroups group = case hs_valds group of
@@ -102,9 +102,13 @@ reservedModuleNames datatypes group =
             ++ map snd (selectors datatypes)
         )
 
-constructorLayouts :: [TyCon] -> Map.Map Name [Name]
-constructorLayouts datatypes =
-    Map.fromList [(n, fields) | (n, _, _, fields) <- constructors datatypes]
+namesFor ::
+    (Data a) =>
+    Env -> Set.Set String -> Map.Map Name [Specialization] -> a -> NamePlan
+namesFor env globals = planNames types globals layouts (constructorResolver env)
+    where
+        types = sourceDatatypes env
+        layouts = Map.fromList [(n, fs) | (n, _, _, fs) <- constructors types]
 
 specializedLocals ::
     [TyCon] ->

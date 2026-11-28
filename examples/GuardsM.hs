@@ -259,18 +259,20 @@ observedM ::
   forall (a :: Type) (p :: Type). Num a => M.Th p -> M.MemoristM a
 observedM x
   = do (M.tick :: M.MemoristM ())
+       let build1
+             = do arg8 <- M.lazy (pure 'b')
+                  arg9 <- M.lazy (pure L.NilT)
+                  pure (L.ConsT arg8 arg9)
+           build0
+             = do arg6 <- M.lazy (pure 'a')
+                  arg7 <- M.lazy build1
+                  pure (L.ConsT arg6 arg7)
        arg0 <- M.lazy
                  (do arg2 <- M.lazy
                                (do arg4 <- M.lazy (pure 'a')
                                    tagM arg4)
                      arg3 <- M.lazy
-                               (do arg5 <- M.lazy
-                                             (do arg6 <- M.lazy (pure 'a')
-                                                 arg7 <- M.lazy
-                                                           (do arg8 <- M.lazy (pure 'b')
-                                                               arg9 <- M.lazy (pure L.NilT)
-                                                               pure (L.ConsT arg8 arg9))
-                                                 pure (L.ConsT arg6 arg7))
+                               (do arg5 <- M.lazy build0
                                    namedM arg5)
                      lhs' <- M.force arg2
                      rhs' <- M.force arg3
@@ -305,9 +307,10 @@ guardedM ::
   (Ord a, Scalar a, Num a) => M.Th a -> M.MemoristM a
 guardedM x
   = do (M.tick :: M.MemoristM ())
-       caseThunk0 <- M.lazy
-                       (do arg1 <- M.lazy (pure (error "source undefined"))
-                           pure (L.ConsT x arg1))
+       let build0
+             = do arg1 <- M.lazy (pure (error "source undefined"))
+                  pure (L.ConsT x arg1)
+       caseThunk0 <- M.lazy build0
        let nextEquation0 = pure (error "source undefined")
        matched' <- M.force caseThunk0
        case matched' of
@@ -342,7 +345,8 @@ orderedM ::
   (Ord a, Scalar a, Num a) => M.Th a -> M.MemoristM a
 orderedM x
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy
-                 (do arg2 <- M.lazy (pure (error "source undefined"))
-                     pure (L.ConsT x arg2))
+       let build0
+             = do arg2 <- M.lazy (pure (error "source undefined"))
+                  pure (L.ConsT x arg2)
+       arg0 <- M.lazy build0
        chooseM arg0

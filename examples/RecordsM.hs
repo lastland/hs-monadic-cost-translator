@@ -556,20 +556,22 @@ readPairM arg0
 nestedM :: forall (a :: Type). M.Th a -> M.MemoristM a
 nestedM x
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy
-                 (do arg1 <- M.lazy
-                               (do arg2 <- M.lazy
-                                             (do arg3 <- M.lazy
-                                                           (do arg4 <- M.lazy
-                                                                         (do arg6 <- M.lazy
-                                                                                       (pure
-                                                                                          (error
-                                                                                             "source undefined"))
-                                                                             pure (M.PairT x arg6))
-                                                               pure (EndT arg4))
-                                                 pure (MoreT arg3))
-                                   readPairM arg2)
-                     pure (M.JustT arg1))
+       let build3
+             = do arg6 <- M.lazy (pure (error "source undefined"))
+                  pure (M.PairT x arg6)
+           build2
+             = do arg4 <- M.lazy build3
+                  pure (EndT arg4)
+           build1
+             = do arg3 <- M.lazy build2
+                  pure (MoreT arg3)
+           compute0
+             = do arg2 <- M.lazy build1
+                  readPairM arg2
+           build0
+             = do arg1 <- M.lazy compute0
+                  pure (M.JustT arg1)
+       arg0 <- M.lazy build0
        readMaybeM arg0
 
 firstM :: forall (a :: Type). M.Th (PairT a) -> M.MemoristM a
@@ -581,9 +583,10 @@ firstM arg0
 pairedM :: forall (a :: Type). M.Th a -> M.MemoristM a
 pairedM x
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy
-                 (do arg2 <- M.lazy (pure (error "source undefined"))
-                     pure (ConstructorT_58_42_58 x arg2))
+       let build0
+             = do arg2 <- M.lazy (pure (error "source undefined"))
+                  pure (ConstructorT_58_42_58 x arg2)
+       arg0 <- M.lazy build0
        firstM arg0
 
 readBoxM :: M.Th BoxT -> M.MemoristM Int

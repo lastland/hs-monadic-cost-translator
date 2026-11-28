@@ -5,10 +5,12 @@ import Data.Either (lefts)
 import Data.List (unsnoc)
 import Data.Maybe (isNothing)
 import GHC
-    ( ExprLStmt, GhcPs, HsConDetails(..), HsDoFlavour(..), HsExpr(..), HsOverLit(..), HsType(..)
+    ( ExprLStmt, GhcPs, HsConDetails(..), HsDoFlavour(..), HsExpr(..), HsLocalBindsLR(..)
+    , HsOverLit(..), HsType(..), HsValBindsLR(..)
     , LPat, Match(..), MatchGroup(..), OverLitVal(..), Pat(..), SrcSpan, StmtLR(..)
     , getLocA, unLoc
     )
+import GHC.Data.Bag (bagToList)
 import GHC.Types.Name.Reader (RdrName)
 import GHC.Types.SourceText (il_value)
 import GHC.Types.SrcLoc (GenLocated(..))
@@ -19,7 +21,7 @@ import GeneratedSyntax
 -- Each bind extends the lexical scope only for the subsequent statements.
 data Shape = Use String | Call String [Shape] | Number Integer
            | Block [Step] Shape | If Shape Shape Shape | Case Shape [Alternative]
-data Step = Run Shape | Bind String Shape
+data Step = Run Shape | Bind String Shape | Define String Shape
 type Alternative = (String, [String], Shape)
 type Scope = [(RdrName, String)]
 
@@ -95,7 +97,7 @@ shapes =
         (force "second") (Block [Bind "other" (force "second")] (ret (Call "-" [value, Use "other"]))))
     , ("checkedFlagM", ["flag"], entry "flag" $ If value
         (ret (Call "==" [value, Call "True" []])) (ret (Call "False" [])))
-    , ("givenAddM", ["input"], Block [tick, Bind "field" (suspend givenSum)]
+    , ("givenAddM", ["input"], Block [tick, Define "sum" givenSum, Bind "field" (suspend (Use "sum"))]
         (ret (Call "M.JustT" [Use "field"])))
     ]
   where
@@ -230,7 +232,10 @@ checkSteps scope (step:steps) (s:ss) result final = case (step, unLoc s) of
         match scope action actual >> checkSteps scope steps ss result final
     (Bind role action, BindStmt _ pat actual) | Just name <- patternVariable pat ->
         match scope action actual >> checkSteps ((name, role):scope) steps ss result final
-    _ -> problem (getLocA s) "the next action or named bind in this block"
+    (Define role action, LetStmt _ (HsValBinds _ (ValBinds _ bindings [])))
+        | [L _ binding] <- bagToList bindings, Just (name, actual) <- valueBinding binding ->
+            match scope action actual >> checkSteps ((name, role):scope) steps ss result final
+    _ -> problem (getLocA s) "the next action, bind, or definition in this block"
 checkSteps _ [] (s:_) _ _ = problem (getLocA s) "the block result without another action"
 checkSteps _ (_:_) [] _ final = problem (getLocA final) "another action before the block result"
 

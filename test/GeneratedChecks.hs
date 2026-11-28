@@ -1,6 +1,7 @@
 module GeneratedChecks (checkGeneratedArtifacts, checkScopedRenamingSources) where
 
 import ConditionChecks (checkConditionOutput)
+import ConstructorLayoutChecks (checkConstructorLayout)
 import Control.Monad (unless, when)
 import Data.Char (isSpace)
 import Data.List (isInfixOf, isPrefixOf, sort, tails)
@@ -33,6 +34,7 @@ checkGeneratedArtifacts label artifacts = do
         "manual-constructor-equations" -> mapM_ listInspection ["chooseM", "repeatedM"]
         "ordered-match-columns" -> checkParameterInspection output "chooseM" 2 ["JustT", "NothingT"]
         "direct-primitive-conditions" -> generatedBindings output >>= checkConditionOutput
+        "constructor-action-layout" -> generatedBindings output >>= checkConstructorLayout
         "paper-strict-scalars" -> generatedBindings output >>= checkPaperScalarOutput
         "anf-demand" -> checkTerminalDoBlocks output "chooseM"
         "manual-terminal-do" -> mapM_ (checkTerminalDoBlocks output) ["chooseM", "localM"]

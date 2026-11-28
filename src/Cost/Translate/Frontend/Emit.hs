@@ -1,12 +1,12 @@
 module Cost.Translate.Frontend.Emit (emitBind, renderPayload) where
 
-import Control.Monad (unless, void, zipWithM)
-import Cost.Translate.Callable (emitCallable, isComposition, spine)
+import Control.Monad (unless, void)
+import Cost.Translate.Callable (spine)
 import Cost.Translate.Frontend.Environment
-import Cost.Translate.Frontend.Expression.Arguments
 import Cost.Translate.Frontend.Expression.Conditions
+import Cost.Translate.Frontend.Expression.Constructors
 import Cost.Translate.Frontend.Expression.Thunks
-import Cost.Translate.Frontend.Expression.Values (knownValue, returningScalar)
+import Cost.Translate.Frontend.Expression.Values (knownValue)
 import Cost.Translate.Frontend.Gates
 import Cost.Translate.Frontend.LocalValues
 import Cost.Translate.Frontend.Match.Facts (inheritScalars)
@@ -17,15 +17,13 @@ import Cost.Translate.Frontend.Polymorphic
 import Cost.Translate.Frontend.Resolve
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Output qualified as O
-import Cost.Translate.Primitive (Destination (..))
 import Cost.Translate.Sharing (sharingPaths, useTypes)
-import Cost.Translate.Typed (hasFreshAnnotationVariables)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import GHC
 import GHC.Data.Bag (bagToList)
 import GHC.Data.FastString (unpackFS)
-import GHC.Types.Basic (Boxity (..), RecFlag (..))
+import GHC.Types.Basic (RecFlag (..))
 
 emitBind :: Env -> LHsBind GhcRn -> Either String O.Decl
 emitBind outer binding = case unLoc binding of
@@ -269,29 +267,20 @@ emitOrdinaryLocalValue signatures scope binding name match done = do
 emitExpr :: Env -> LHsExpr GhcRn -> Either String O.Expr
 emitExpr env located
     | Just act <- returningCondition emitThunk emitExpr env located = act
-    | Just act <- returningScalar emitThunk env located = act
+    | Just act <- emitCallOrConstruction env emitExpr located = act
 emitExpr env located = case unLoc located of
     HsOverLit _ literal -> Right (emitLiteral env located literal)
     HsLit _ (HsChar _ c) -> Right (O.ret (O.char c))
-    NegApp _ expression _ -> negatedAction <$> emitExpr env expression
     HsVar _ name
         | Just (_, value) <- knownValue env located -> Right (O.ret value)
         | otherwise -> emitVariable env located (unLoc name)
     HsPar _ expr -> emitExpr env expr
     ExprWithTySig _ expr signature ->
-        annotateExpression
-            env
-            "M.MemoristM"
-            (not (hasFreshAnnotationVariables signature))
-            located
-            <$> emitExpr env expr
+        annotateAction env located signature <$> emitExpr env expr
     HsIf _ condition yes no ->
         underCondition emitThunk emitExpr env condition $ \_ choose ->
             choose (`emitExpr` yes) (`emitExpr` no)
     HsLet _ locals body -> withLocals env locals (`emitExpr` body)
-    ExplicitTuple _ [Present _ a, Present _ b] Boxed ->
-        emitConstructor env located "M.PairT" [a, b]
-    RecordCon _ name fields -> emitRecord env located (unLoc name) fields
     HsRecSel _ field -> case resolve env (fieldName field) of
         Just (Function fn _) -> Right (O.ret (O.v fn))
         _ -> unsupportedExpression located
@@ -299,118 +288,31 @@ emitExpr env located = case unLoc located of
         let name = actionName env "caseThunk" (getLocA located)
             compile = matchesWith emitMatchBody env (Just scrutinee)
          in withMatchThunk env name scrutinee $ \ref -> compile [ref] matches
-    ExplicitList _ elements -> emitList env located 0 elements
-    HsApp {} -> emitApplication env located
-    OpApp _ left operator right -> emitOperator env located left operator right
+    HsApp {} -> emitApplication located
+    OpApp _ _ operator _ -> emitOperator located operator
     _ -> unsupportedExpression located
 
 renderPayload :: Env -> Payload -> Either String O.Expr
 renderPayload = emitPayload emitThunk emitExpr
 
-emitApplication :: Env -> LHsExpr GhcRn -> Either String O.Expr
-emitApplication env located = case unLoc fun of
-    _ | Just action <- emitSaturated env suspend located Returning -> action
-    HsVar _ name | isComposition (unLoc name) -> callable
+emitApplication :: LHsExpr GhcRn -> Either String O.Expr
+emitApplication located = case unLoc fun of
     HsVar _ name
         | builtin (unLoc name) "GHC.Internal.Err" "error"
         , [L _ (HsLit _ (HsString _ text))] <- args ->
             Right (O.ret (failureExpr (unpackFS text)))
-    HsRecSel _ field
-        | Just (fn, _) <- functionResolver env (fieldName field)
-        , length args == 1 ->
-            applyArguments env suspend located (O.app fn) args
-    HsVar _ name -> case resolve env (unLoc name) of
-        Just (Constructor con count _)
-            | length args == count ->
-                emitConstructor env located con args
-        _
-            | Just (fn, count) <- functionResolver env (unLoc name)
-            , length args <= count ->
-                let invoke names =
-                        (if length args == count then id else O.ret)
-                            (O.app fn names)
-                 in applyArguments env suspend located invoke args
-        _ -> unsupportedCall "call" located (unLoc name)
-    _ -> callable
+    HsVar _ name -> unsupportedCall "call" located (unLoc name)
+    _ -> unsupportedExpression located
     where
         (fun, args) = spine located
-        callable = emitCallable (partialName env) resolver suspend located
-        suspend = emitThunk env
-        resolver = functionResolver env
 
-emitOperator ::
-    Env ->
-    LHsExpr GhcRn ->
-    LHsExpr GhcRn ->
-    LHsExpr GhcRn ->
-    LHsExpr GhcRn ->
-    Either String O.Expr
-emitOperator env located left operator right = case unLoc operator of
-    _
-        | Just action <- emitSaturated env (emitThunk env) located Returning ->
-            action
-    HsVar _ name
-        | isComposition (unLoc name) ->
-            emitCallable (partialName env) resolver (emitThunk env) located
-    HsVar _ name
-        | builtin (unLoc name) "GHC.Types" ":" ->
-            emitConstructor env located "L.ConsT" [left, right]
-    HsVar _ name
-        | Just (Constructor con 2 _) <- resolve env (unLoc name) ->
-            emitConstructor env located con [left, right]
-    HsVar _ name
-        | Just (fn, 2) <- functionResolver env (unLoc name) ->
-            applyArguments env (emitThunk env) located (O.app fn) [left, right]
+emitOperator :: LHsExpr GhcRn -> LHsExpr GhcRn -> Either String O.Expr
+emitOperator located operator = case unLoc operator of
     HsVar _ name -> unsupportedCall "operator" located (unLoc name)
     _ -> unsupportedExpression located
-    where
-        resolver = functionResolver env
-
-emitRecord ::
-    Env -> LHsExpr GhcRn -> Name -> HsRecordBinds GhcRn -> Either String O.Expr
-emitRecord env located name fields = case lookupEnv name env of
-    Just (Constructor con count labels) -> do
-        let names = argumentNames env (argumentKey located) (length labels)
-        thunks <-
-            sequence
-                [ maybe
-                    (Right (suspendArgument n missing))
-                    (emitField env n)
-                    ( lookup
-                        label
-                        [ (fieldName (unLoc (hfbLHS field)), hfbRHS field)
-                        | f <- rec_flds fields
-                        , let field = unLoc f
-                        ]
-                    )
-                | (label, n) <- zip labels names
-                ]
-        unless
-            (length thunks == count)
-            (Left "record construction field layout mismatch")
-        pure (lazyArguments thunks (returnConstructor con))
-    _ -> unsupportedExpression located
-    where
-        missing = O.ret (failureExpr "source missing record field")
-
-emitList ::
-    Env -> LHsExpr GhcRn -> Int -> [LHsExpr GhcRn] -> Either String O.Expr
-emitList _ _ _ [] = Right (O.ret (O.v "L.NilT"))
-emitList env located depth (x : xs) = do
-    let key = argumentKey located ++ "_list" ++ show depth
-        names = argumentNames env key 2
-    h <- zipWithM (emitField env) names [x]
-    t <- emitList env located (depth + 1) xs
-    pure
-        ( lazyArguments
-            (h ++ zipWith suspendArgument (drop 1 names) [t])
-            (returnConstructor "L.ConsT")
-        )
 
 emitThunk :: Env -> String -> LHsExpr GhcRn -> Either String ([O.Stmt], O.Expr)
-emitThunk env name located = case reuseThunk env located of
-    Just thunk -> Right ([], thunk)
-    Nothing -> suspendArgument name <$> emitExpr env located
+emitThunk env = prepareThunk env emitExpr
 
 withMatchThunk ::
     Env ->
@@ -423,11 +325,3 @@ withMatchThunk env name located finish = do
     if null statements && scopedAnnotation env located
         then O.letE [O.val name [] reference] <$> finish (O.v name)
         else O.doE statements <$> finish reference
-
-emitField :: Env -> String -> LHsExpr GhcRn -> Either String ([O.Stmt], O.Expr)
-emitField env = fieldThunk env (emitThunk env)
-
-emitConstructor ::
-    Env -> LHsExpr GhcRn -> String -> [LHsExpr GhcRn] -> Either String O.Expr
-emitConstructor env site con =
-    applyArguments env (emitField env) site (returnConstructor con)

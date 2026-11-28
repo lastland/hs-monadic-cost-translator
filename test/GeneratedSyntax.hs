@@ -1,14 +1,14 @@
 -- | Views of the published, parsed Haskell used by the structural checks.
 module GeneratedSyntax
     ( Expr, Binding, generatedBindings, collectAst, bareExpression, expressionVariable
-    , patternVariable, named, application, arguments, oneRhs, terminalExpression
+    , patternVariable, named, application, arguments, oneRhs, valueBinding, terminalExpression
     ) where
 
 import Control.Monad (guard)
 import Data.Data (Data, cast, gmapQ)
 import Data.Maybe (maybeToList)
 import GHC
-    ( ExprLStmt, GhcPs, GRHS(..), GRHSs(..), HsBindLR(..), HsDecl(..), HsExpr(..)
+    ( ExprLStmt, GhcPs, GRHS(..), GRHSs(..), HsBind, HsBindLR(..), HsDecl(..), HsExpr(..)
     , HsLocalBindsLR(..), HsModule(..), LHsExpr, LPat, Match(..), MatchGroup(..)
     , Pat(..), StmtLR(..), moduleNameString, unLoc
     )
@@ -79,6 +79,12 @@ oneRhs :: Binding -> Maybe Expr
 oneRhs match = case m_grhss match of
     GRHSs _ [L _ (GRHS _ [] body)] EmptyLocalBinds{} -> Just body
     _ -> Nothing
+
+valueBinding :: HsBind GhcPs -> Maybe (RdrName, Expr)
+valueBinding (FunBind _ name matches)
+    | [L _ equation] <- unLoc (mg_alts matches), null (m_pats equation) =
+        (unLoc name,) <$> oneRhs equation
+valueBinding _ = Nothing
 
 terminalExpression :: ExprLStmt GhcPs -> Maybe Expr
 terminalExpression statement = case unLoc statement of

@@ -1,6 +1,7 @@
 module Cost.Translate.Output.Statements
     ( bind
     , thenS
+    , letS
     , doE
     , letE
     , listComp
@@ -16,6 +17,9 @@ bind name body = noLocA (BindStmt noAnn (p name) body)
 
 thenS :: Expr -> Stmt
 thenS = noLocA . mkBodyStmt
+
+letS :: [Decl] -> Stmt
+letS = noLocA . LetStmt noAnn . locals
 
 doE :: [Stmt] -> Expr -> Expr
 doE [] body = body
@@ -36,11 +40,7 @@ letE declarations (L _ (HsDo _ (DoExpr Nothing) statements)) =
     noLocA
         ( mkHsDo
             (DoExpr Nothing)
-            ( noLocA
-                ( noLocA (LetStmt noAnn (locals declarations))
-                    : unLoc statements
-                )
-            )
+            (noLocA (letS declarations : unLoc statements))
         )
 letE declarations body = noLocA (HsLet noAnn (locals declarations) body)
 

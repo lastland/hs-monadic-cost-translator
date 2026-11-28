@@ -246,6 +246,18 @@ totalCheck = fromPure1 totalM (5 :: Int)
 | `totalM` at `5` | `5` | `4` |
 | `deepM` at `5` | `11` | `6` |
 | `growM` at `5` under `NodeD (Need 5) Skip Skip` | — | `1` |
+| `sampleM` | `7` | `1` |
+
+In [`sampleM`](DatatypesM.hs), the local `let` bindings name the actions that
+build `More (End [7, 8, 9])`. Each parent calls `M.lazy` on its child action,
+so Memorist names the child thunk under that parent. `readNestedM` needs only
+the first list cell and its head; it never forces the tail `[8, 9]`.
+
+From the repository root, `make -C examples check-datatypes-sample` regenerates
+this example and checks the full `M.runM sampleM` result from zero and a nested
+nonzero starting name. The [check](checks/DatatypesSample.hs) expects exactly
+four zero-cost thunks along the path to the list head and one advance of the
+caller's name. The default `make` target runs this check too.
 
 Constructor application is free, so `grow` charges one tick per demanded node. Source values convert to thunked representations with `reprM` and back with `abstract`:
 
