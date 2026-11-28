@@ -4,7 +4,7 @@ import Control.Monad (replicateM_, (>=>))
 import qualified Example as Source
 import Generated
     ( NestedT(..), PacketT(..), alternatingShortM, alternatingLongM, branchM, computedFieldM, deepM, functionalFieldM, longListM
-    , sampleM, scopedFieldM, shallowM, siblingArgumentsM
+    , negateShortM, negateLongM, scalarShortM, scalarLongM, sampleM, scopedFieldM, shallowM, siblingArgumentsM
     )
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
@@ -35,7 +35,10 @@ probes =
         (\s -> if leftDemand s then head (Source.functionalField [number s]) else 0) functional
     , snapshot "functional-field/application-paths" (\s -> M.runM (functional s) M.nzero)
     ] ++ [ snapshot label (\s -> M.runM (costed (width s + 1) (number s) >>= make) M.nzero)
-         | (label, make) <- [("alternating-short/full-run", alternatingShortM), ("alternating-long/full-run", alternatingLongM)]
+         | (label, make) <-
+             [ ("alternating-short/full-run", alternatingShortM), ("alternating-long/full-run", alternatingLongM)
+             , ("negate-short/full-run", negateShortM), ("negate-long/full-run", negateLongM)
+             , ("scalar-short/full-run", scalarShortM), ("scalar-long/full-run", scalarLongM) ]
          ] ++ concatMap nestChecks
         [ ("shallow", Source.shallow, shallowM), ("deep", Source.deep, deepM)
         , ("long-list", Source.longList, longListM) ]

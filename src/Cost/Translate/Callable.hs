@@ -7,7 +7,7 @@ module Cost.Translate.Callable
     ) where
 
 import Control.Monad (replicateM, unless, zipWithM)
-import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Class (MonadTrans (lift))
 import Control.Monad.Trans.State.Strict (StateT, evalStateT, get, put)
 import Cost.Translate.Output qualified as O
 import Data.Data (Data, cast, gmapQ)
@@ -18,7 +18,7 @@ import GHC.Utils.Outputable (ppr, showSDocUnsafe)
 type Resolver = Name -> Maybe (O.Expr, Int)
 data Head = Named Name | Composed (LHsExpr GhcRn) (LHsExpr GhcRn)
 data Callable = Call O.Expr Int [O.Expr] | Compose Callable Callable
-type Build = StateT Int (Either String)
+type Build m = StateT Int m
 
 isComposition :: Name -> Bool
 isComposition n =
@@ -96,13 +96,14 @@ callArity resolve expr = do
     pure (count - length args)
 
 emitCallable ::
+    (MonadTrans t, Monad (t (Either String))) =>
     (Int -> String) ->
     Resolver ->
-    (String -> LHsExpr GhcRn -> Either String ([O.Stmt], O.Expr)) ->
+    (String -> LHsExpr GhcRn -> t (Either String) ([O.Stmt], O.Expr)) ->
     LHsExpr GhcRn ->
-    Either String O.Expr
+    t (Either String) O.Expr
 emitCallable freshName resolve renderThunk expr = do
-    _ <- callArity resolve expr
+    _ <- lift (callArity resolve expr)
     evalStateT
         ( do
             (prefix, fun) <- prepare expr
@@ -112,11 +113,11 @@ emitCallable freshName resolve renderThunk expr = do
         0
     where
         prepare e = do
-            (headForm, args) <- lift (view e)
+            (headForm, args) <- lift (lift (view e))
             (prefix, fun) <- case headForm of
                 Named n -> case resolve n of
                     Just (name, count) -> pure ([], Call name count [])
-                    Nothing -> lift (failure e "unsupported callable")
+                    Nothing -> lift (lift (failure e "unsupported callable"))
                 Composed f g -> do
                     (pf, cf) <- prepare f
                     (pg, cg) <- prepare g
@@ -144,7 +145,7 @@ emitCallable freshName resolve renderThunk expr = do
         arity (Call _ n _) = n
         arity (Compose f _) = arity f
 
-fresh :: (Int -> String) -> Build String
+fresh :: (Monad m) => (Int -> String) -> Build m String
 fresh freshName = do
     n <- get
     put (n + 1)

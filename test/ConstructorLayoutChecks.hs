@@ -26,19 +26,25 @@ checkConstructorLayout select = do
         fail ("sampleM: expected inline suspended literals 7, 8, 9; got " ++ show numbers)
     _ <- checked "branchM"
     select "computedFieldM" >>= checkBothNamed "computedFieldM" (returnedFields "M.PairT")
-    select "siblingArgumentsM" >>= checkBothNamed "siblingArgumentsM" (arguments "readSiblingsM" . snd . flow)
+    select "siblingArgumentsM" >>= checkBothNamed "siblingArgumentsM" (arguments "readSiblingsM" . result . flow)
     checked "scopedFieldM" >>= checkQuantifiedScope
     checked "functionalFieldM" >>= checkFunctionalScope
-    actionDepth <- nestedDefinitions . m_grhss <$> checked "alternatingShortM"
-    deeper <- nestedDefinitions . m_grhss <$> checked "alternatingLongM"
-    when (deeper > actionDepth) $
-        fail ("alternating call/constructor helpers nest more deeply: " ++ show (actionDepth, deeper))
-    shallow <- blockDepth . m_grhss <$> checked "shallowM"
-    forM_ ["deepM", "longListM"] $ \name -> do
-        depth <- blockDepth . m_grhss <$> checked name
-        when (depth > shallow) $
-            fail (name ++ ": constructor layout gets deeper with the input: shallow=" ++
-                  show shallow ++ ", actual=" ++ show depth)
+    bounded checked "shallowM" ["deepM", "longListM"]
+    bounded checked "alternatingShortM" ["alternatingLongM"]
+    bounded checked "negateShortM" ["negateLongM"]
+    -- A strict primitive can suspend an ordinary call operand as well as the fields.
+    bounded select "scalarShortM" ["scalarLongM"]
+  where
+    bounded load short longer = do
+        let depths name = do
+                body <- m_grhss <$> load name
+                pure (blockDepth body, nestedDefinitions body)
+        reference@(blocks, defs) <- depths short
+        forM_ longer $ \name -> do
+            actual@(blocks', defs') <- depths name
+            when (blocks' > blocks || defs' > defs) $
+                fail ("constructor layout depth (blocks, helpers): " ++ short ++ " " ++ show reference ++
+                    ", " ++ name ++ " " ++ show actual)
 
 suspensions :: Data a => a -> [Expr]
 suspensions tree =
@@ -94,45 +100,39 @@ checkBothNamed name fields binding = unless (isJust witness) $
             action <- boundArgument "M.lazy" body slot
             guard (isJust (localValue body action))
 
--- Only statements on the return path bind slots for this constructor. A let
--- or the RHS of a suspension can contain other constructors of the same kind.
-flow :: Expr -> ([ExprLStmt GhcPs], Expr)
+-- Follow the return path without descending into unrelated sibling RHSs.
+data Flow = Flow { groups :: [HsValBinds GhcPs], statements :: [ExprLStmt GhcPs], result :: Expr }
+
+flow :: Expr -> Flow
 flow expr = case bareExpression expr of
-    HsLet _ _ inner -> flow inner
+    HsLet _ locals inner -> prepend [locals] [] inner
     HsDo _ _ stmts | Just (prefix, lastStmt) <- unsnoc (unLoc stmts),
             Just end <- terminalExpression lastStmt ->
-        let (rest, result) = flow end in (prefix ++ rest, result)
-    _ -> ([], expr)
+        prepend [locals | L _ (LetStmt _ locals) <- prefix] prefix end
+    _ -> Flow [] [] expr
+  where
+    prepend locals before inner = case flow inner of
+        Flow nested rest end -> Flow ([g | HsValBinds _ g <- locals] ++ nested) (before ++ rest) end
 
 unique :: [a] -> Maybe a
 unique [x] = Just x
 unique _ = Nothing
 
--- Use declarations in the lexical context of the returned value, not ones
--- hidden inside the RHS of an unrelated sibling declaration.
-groups :: Expr -> [HsValBinds GhcPs]
-groups expr = case bareExpression expr of
-    HsLet _ (HsValBinds _ group) inner -> group : groups inner
-    HsDo _ _ stmts | Just (prefix, lastStmt) <- unsnoc (unLoc stmts),
-            Just end <- terminalExpression lastStmt ->
-        [group | L _ (LetStmt _ (HsValBinds _ group)) <- prefix] ++ groups end
-    _ -> []
-
 localValue :: Expr -> Expr -> Maybe Expr
 localValue scope use = do
     name <- expressionVariable use
-    unique [body | ValBinds _ bs _ <- groups scope, L _ binding <- bagToList bs,
+    unique [body | ValBinds _ bs _ <- groups (flow scope), L _ binding <- bagToList bs,
         Just (n, body) <- [valueBinding binding], n == name]
 
 boundArgument :: String -> Expr -> Expr -> Maybe Expr
 boundArgument operation body slot = do
     name <- expressionVariable slot
-    unique [x | L _ (BindStmt _ pat rhs) <- fst (flow body), patternVariable pat == Just name,
+    unique [x | L _ (BindStmt _ pat rhs) <- statements (flow body), patternVariable pat == Just name,
         Just [x] <- [arguments operation rhs]]
 
 returnedFields :: String -> Expr -> Maybe [Expr]
 returnedFields con body = do
-    [value] <- arguments "pure" (snd (flow body))
+    [value] <- arguments "pure" (result (flow body))
     arguments con value
 
 justAction :: Expr -> Maybe Expr
@@ -170,13 +170,13 @@ checkQuantifiedScope binding = unless (isJust witness) $
   where
     witness = do
         outer <- oneRhs binding
-        let (fn, actuals) = application (snd (flow outer))
+        let (fn, actuals) = application (result (flow outer))
         called <- expressionVariable fn
         [actual] <- pure actuals
         [outerPat] <- pure (m_pats binding)
         outerArg <- patternVariable outerPat
         guard (expressionVariable actual == Just outerArg)
-        (sig, method) <- unique [(unLoc (hswc_body ty), eq) | ValBinds _ bs sigs <- groups outer,
+        (sig, method) <- unique [(unLoc (hswc_body ty), eq) | ValBinds _ bs sigs <- groups (flow outer),
             L _ (TypeSig _ names ty) <- sigs, called `elem` map unLoc names,
             L _ (FunBind _ n ms) <- bagToList bs, unLoc n == called, L _ eq <- unLoc (mg_alts ms)]
         HsOuterExplicit _ [binder] <- pure (sig_bndrs sig)
@@ -207,7 +207,7 @@ checkFunctionalScope binding = unless (isJust witness) $
   where
     witness = do
         body <- oneRhs binding
-        HsCase _ subject _ <- pure (bareExpression (snd (flow body)))
+        HsCase _ subject _ <- pure (bareExpression (result (flow body)))
         box <- boundArgument "M.force" body subject >>= boundArgument "M.lazy" body >>= localValue body
         maker <- justAction box >>= localValue body
         [callback] <- arguments "pure" maker
@@ -216,7 +216,7 @@ checkFunctionalScope binding = unless (isJust witness) $
         [pat] <- pure (m_pats lambda)
         param <- patternVariable pat
         rhs <- oneRhs lambda
-        [middle] <- arguments "bumpM" (snd (flow rhs))
+        [middle] <- arguments "bumpM" (result (flow rhs))
         first <- boundArgument "M.lazy" rhs middle
         [arg] <- arguments "bumpM" first
         guard (expressionVariable arg == Just param)

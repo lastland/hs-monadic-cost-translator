@@ -1,6 +1,7 @@
 module Generated
     ( NestedT(..), PacketT(..), sampleM, shallowM, deepM, longListM, branchM
     , computedFieldM, siblingArgumentsM, scopedFieldM, alternatingShortM, alternatingLongM, functionalFieldM
+    , negateShortM, negateLongM, scalarShortM, scalarLongM
     ) where
 
 import qualified Memorist.Data.List as L
@@ -114,6 +115,29 @@ alternating layers x = M.tick >> go layers
         case value of
             M.JustT field -> M.force field
             M.NothingT -> pure 0
+
+negateShortM, negateLongM, scalarShortM, scalarLongM :: M.Th Int -> M.MemoristM Int
+negateShortM = headsWith (fmap negate) 1
+negateLongM = headsWith (fmap negate) 2
+scalarShortM = headsWith addOne 1
+scalarLongM = headsWith addOne 2
+
+-- Negation reads its argument directly. The strict (+) reads the closed 1
+-- directly, but suspends and forces the computed right operand.
+addOne :: M.MemoristM Int -> M.MemoristM Int
+addOne action = do
+    operand <- M.lazy action
+    (1 +) <$> M.force operand
+
+headsWith :: (M.MemoristM Int -> M.MemoristM Int) -> Int -> M.Th Int -> M.MemoristM Int
+headsWith wrap layers x = M.tick >> go layers
+  where
+    go n = do
+        xs <- M.lazy $ do
+            h <- if n == 0 then pure x else M.lazy (wrap (go (n - 1)))
+            spine [h]
+        -- On a singleton firstItem has the same entry tick and forces as head.
+        ML.headM xs
 
 functionalFieldM :: M.Th (L.ListT Int) -> M.MemoristM (L.ListT Int)
 functionalFieldM xs = do

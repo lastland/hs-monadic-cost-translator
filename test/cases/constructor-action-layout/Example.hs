@@ -56,6 +56,16 @@ alternatingShort, alternatingLong :: Int -> Int
 alternatingShort x = peel (Just (peel (Just x)))
 alternatingLong x = peel (Just (peel (Just (peel (Just (peel (Just (peel (Just x)))))))))
 
+firstItem :: [Int] -> Int
+firstItem (v : _) = v
+firstItem [] = 0
+
+negateShort, negateLong, scalarShort, scalarLong :: Int -> Int
+negateShort x = firstItem [-(firstItem [x])]
+negateLong x = firstItem [-(firstItem [-(firstItem [x])])]
+scalarShort x = firstItem [1 + firstItem [x]]
+scalarLong x = firstItem [1 + firstItem [1 + firstItem [x]]]
+
 bump :: Int -> Int
 bump x = x + 1
 

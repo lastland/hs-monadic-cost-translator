@@ -2,7 +2,7 @@ module Cost.Translate.Frontend.Expression.Values
     ( knownValue
     , reference
     , pureScalar
-    , returningScalar
+    , returningScalarIn
     , withScalar
     , withBoolOperand
     , returnBoolOperand
@@ -10,6 +10,8 @@ module Cost.Translate.Frontend.Expression.Values
 
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
+import Control.Monad.Trans.Class (MonadTrans (lift))
+import Control.Monad.Trans.Identity (IdentityT (..))
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Scalar
@@ -21,29 +23,49 @@ import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (Primitive (..))
 import Cost.Translate.Typed (hasFreshAnnotationVariables, sourceKey)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import GHC
 import GHC.Builtin.Types (boolTy, charTy, unitDataCon, unitTy)
 import GHC.Core.TyCo.Compare (eqType)
 
 type Expression = LHsExpr GhcRn
-type Prepare = Env -> String -> Expression -> Either String ([O.Stmt], O.Expr)
-type Branch = Env -> O.Expr -> Either String O.Expr
+type PrepareIn m = Env -> String -> Expression -> m ([O.Stmt], O.Expr)
+type Prepare = PrepareIn (Either String)
+type BranchIn m = Env -> O.Expr -> m O.Expr
+type Branch = BranchIn (Either String)
 
 data ScalarValue
     = Ready [O.Stmt] Env O.Expr
-    | Action [O.Stmt] O.Expr (O.Expr -> Env)
+    | Action [O.Stmt] Env O.Expr (Maybe (O.Expr -> Env))
 
-consume :: Branch -> String -> ScalarValue -> Either String O.Expr
+consume ::
+    (Monad m) =>
+    (Bool -> BranchIn m) ->
+    String ->
+    ScalarValue ->
+    m O.Expr
 consume branch _ (Ready before env value) =
-    O.doE before <$> branch env value
-consume branch name (Action before action scope) =
-    O.doE (before ++ [O.bind name action]) <$> branch (scope value) value
+    O.doE before <$> branch (not (null before)) env value
+consume branch name (Action before env action scope) =
+    O.doE (before ++ [O.bind name action])
+        <$> branch (isJust scope) (maybe env ($ value) scope) value
     where
         value = O.v name
 
-returningScalar :: Prepare -> Env -> Expression -> Maybe (Either String O.Expr)
-returningScalar prep env expr =
-    emitStrictPrimitive env prep expr (\_ value -> Right (O.ret value))
+returningScalarIn ::
+    (MonadTrans t, Monad (t (Either String))) =>
+    PrepareIn (t (Either String)) ->
+    PrepareIn (t (Either String)) ->
+    Env ->
+    Expression ->
+    Maybe (t (Either String) O.Expr)
+returningScalarIn direct isolated env expr =
+    emitStrictPrimitiveIn
+        direct
+        isolated
+        env
+        expr
+        (\_ value -> pure (O.ret value))
 
 withScalar ::
     Prepare ->
@@ -81,8 +103,9 @@ withBoolOperand prepare env thunkName valueName expr branch = do
     value <- operand prepare env boolTy thunkName expr
     let scoped = case value of
             Ready {} -> value
-            Action before act scope -> Action [] (O.doE before act) scope
-    consume branch valueName scoped
+            Action before env' act scope ->
+                Action [] env' (O.doE before act) scope
+    consume (const branch) valueName scoped
 
 returnBoolOperand ::
     Prepare -> Env -> String -> Expression -> Either String O.Expr
@@ -90,7 +113,7 @@ returnBoolOperand prepare env thunkName expr = do
     value <- operand prepare env boolTy thunkName expr
     pure $ case value of
         Ready before _ rhs -> O.doE before (O.ret rhs)
-        Action before act _ -> O.doE before act
+        Action before _ act _ -> O.doE before act
 
 reference :: Env -> Expression -> Maybe (Name, Type)
 reference env expression = case unLoc expression of
@@ -112,29 +135,30 @@ knownValue env expression = do
     key@(_, ty) <- reference env expression
     (ty,) <$> knownScalar env key
 
-remember :: Env -> Type -> Expression -> O.Expr -> Env
-remember env expected expression value = case reference env expression of
+remember :: Env -> Type -> Expression -> Maybe (O.Expr -> Env)
+remember env expected expression = case reference env expression of
     Just key@(_, ty)
-        | eqType ty expected -> rememberScalar key value env
-    _ -> env
+        | eqType ty expected -> Just (\value -> rememberScalar key value env)
+    _ -> Nothing
 
 operand ::
-    Prepare ->
+    (Monad m) =>
+    PrepareIn m ->
     Env ->
     Type ->
     String ->
     Expression ->
-    Either String ScalarValue
+    m ScalarValue
 operand prepare env expected thunkName expression
     | Just call <- scalarCall env expression
     , eqType expected (scalarResultType call)
     , Just (before, scope, value) <- strictTree env call =
-        Right (Ready before scope value)
-    | Just value <- valueAt env expected expression = Right (Ready [] env value)
+        pure (Ready before scope value)
+    | Just value <- valueAt env expected expression = pure (Ready [] env value)
     | otherwise = do
         (before, thunk) <- prepare env thunkName expression
         let action = O.call "M.force" [thunk]
-        pure (Action before action (remember env expected expression))
+        pure (Action before env action (remember env expected expression))
 
 strictTree :: Env -> ScalarCall -> Maybe ([O.Stmt], Env, O.Expr)
 strictTree env call = do
@@ -148,14 +172,15 @@ strictTree env call = do
     where
         strictChild ty scope binder expr =
             case reference scope expr of
-                Just (_, actual) | eqType ty actual ->
+                Just key@(_, actual) | eqType ty actual ->
                     case knownValue scope expr of
                         Just (_, value) -> pure ([], scope, value)
                         Nothing -> do
                             thunk <- reuseThunk scope expr
                             let value = O.v binder
                                 force = O.bind binder (O.call "M.force" [thunk])
-                            pure ([force], remember scope ty expr value, value)
+                                next = rememberScalar key value scope
+                            pure ([force], next, value)
                 _
                     | Just value <- scalarLiteral scope ty expr ->
                         pure ([], scope, value)
@@ -170,7 +195,26 @@ emitStrictPrimitive ::
     Expression ->
     Branch ->
     Maybe (Either String O.Expr)
-emitStrictPrimitive env prepare expression branch = do
+emitStrictPrimitive env prepare expression branch =
+    runIdentityT
+        <$> emitStrictPrimitiveIn
+            (lifted prepare)
+            (lifted prepare)
+            env
+            expression
+            (\scope value -> IdentityT (branch scope value))
+    where
+        lifted f scope slot expr = IdentityT (f scope slot expr)
+
+emitStrictPrimitiveIn ::
+    (MonadTrans t, Monad (t (Either String))) =>
+    PrepareIn (t (Either String)) ->
+    PrepareIn (t (Either String)) ->
+    Env ->
+    Expression ->
+    BranchIn (t (Either String)) ->
+    Maybe (t (Either String) O.Expr)
+emitStrictPrimitiveIn direct isolated env expression branch = do
     call <- scalarCall env expression
     StrictOperator op <- pure (scalarOperation call)
     let site = argumentKey (scalarSite call)
@@ -178,13 +222,14 @@ emitStrictPrimitive env prepare expression branch = do
         values = Map.lookup site (plannedOperands (namePlan env))
     pure $ case (argumentNames env site 2, values) of
         ([x, y], Just (a, b)) -> do
-            left <- operand prepare env ty x (scalarLeft call)
-            let next scope lhs = do
-                    right <- operand prepare scope ty y (scalarRight call)
-                    let finish inner rhs = branch inner (O.op op lhs rhs)
+            left <- operand direct env ty x (scalarLeft call)
+            let next introduced scope lhs = do
+                    let prepareRight = if introduced then isolated else direct
+                    right <- operand prepareRight scope ty y (scalarRight call)
+                    let finish _ inner rhs = branch inner (O.op op lhs rhs)
                     consume finish b right
             consume next a left
-        _ -> Left "strict scalar argument layout mismatch"
+        _ -> lift (Left "strict scalar argument layout mismatch")
 
 pureScalar :: Env -> Expression -> Maybe O.Expr
 pureScalar env = fmap snd . typedValue env

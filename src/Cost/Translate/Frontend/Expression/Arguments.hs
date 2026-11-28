@@ -7,7 +7,6 @@ module Cost.Translate.Frontend.Expression.Arguments
     , ordinaryCall
     , renderCall
     , fieldAction
-    , applyArguments
     ) where
 
 import Control.Monad (guard)
@@ -32,7 +31,7 @@ data FieldAction = FieldAction
     }
 type PrepareIn m = String -> LHsExpr GhcRn -> m Argument
 type Prepare = PrepareIn (Either String)
-type Render = LHsExpr GhcRn -> Either String O.Expr
+type Render = Env -> LHsExpr GhcRn -> Either String O.Expr
 
 type Input = (String, LHsExpr GhcRn)
 data Call = Call [Input] ([O.Expr] -> O.Expr) Bool
@@ -51,28 +50,22 @@ ordinaryCall env site = case unLoc site of
     OpApp _ l (L _ (HsVar _ n)) r -> named InfixCall (unLoc n) [l, r]
     _ -> Nothing
     where
-        named form n args = do
-            Function target count <- resolve env n
+        named form n args = case resolve env n of
+            Just (Function target count) ->
+                call form count (O.call target) (form /= SelectorCall) args
+            Just (Adapter fn count) ->
+                call form count (O.app fn) False args
+            _ -> Nothing
+        call form count invoke allowHoist args = do
             let saturated = length args == count
                 wrap = if saturated then id else O.ret
                 slots = inputs env site args
-                hoist = saturated && form /= SelectorCall
             guard (saturated || (form == PrefixCall && length args < count))
-            pure (Call slots (wrap . O.call target) hoist)
+            pure (Call slots (wrap . invoke) (saturated && allowHoist))
 
 renderCall :: (Monad m) => PrepareIn m -> Call -> m O.Expr
 renderCall prepare (Call args invoke _) =
     (`lazyArguments` invoke) <$> traverse (uncurry prepare) args
-
-applyArguments ::
-    Env ->
-    Prepare ->
-    LHsExpr GhcRn ->
-    ([O.Expr] -> O.Expr) ->
-    [LHsExpr GhcRn] ->
-    Either String O.Expr
-applyArguments env prepare site finish args =
-    renderCall prepare (Call (inputs env site args) finish False)
 
 fieldAction ::
     (Monad m) =>

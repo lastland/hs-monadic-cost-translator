@@ -7,6 +7,7 @@ import Control.Applicative ((<|>))
 import Control.Monad (zipWithM)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, modify', runStateT)
+import Cost.Translate.Callable (emitCallable, isComposition, spine)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Arguments
     ( Argument
@@ -20,9 +21,11 @@ import Cost.Translate.Frontend.Expression.Arguments
     )
 import Cost.Translate.Frontend.Expression.ConstructorSites
 import Cost.Translate.Frontend.Expression.Thunks
-import Cost.Translate.Frontend.Resolve (constructorResolver)
+import Cost.Translate.Frontend.Expression.Values (returningScalarIn)
+import Cost.Translate.Frontend.Resolve (constructorResolver, functionResolver)
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Output qualified as O
+import Cost.Translate.Primitive (Destination (Returning))
 import Data.Bifunctor (first, second)
 import GHC
 
@@ -42,23 +45,60 @@ emitCallOrConstruction env render =
 
 prepareThunk :: Env -> Render -> Prepare
 prepareThunk env render slot expr = do
-    (arg, defs) <- runStateT (input env render slot expr) []
+    (arg, defs) <- runStateT (input render env slot expr) []
     pure (first ([O.letS (reverse defs) | not (null defs)] ++) arg)
 
-input :: Env -> Render -> PrepareIn Build
-input env render slot expr
+input :: Render -> Env -> PrepareIn Build
+input render env slot expr
     | Just thunk <- reuseThunk env expr = pure ([], thunk)
     | Just build <- wrapped env (callOrNode env render) expr =
         suspendChild build slot
-    | otherwise = suspendArgument slot <$> lift (render expr)
+    | otherwise = suspendArgument slot <$> lift (render env expr)
+
+isolated :: Render -> Env -> PrepareIn Build
+isolated render env slot expr = lift (prepareThunk env render slot expr)
 
 type Recognize = LHsExpr GhcRn -> Maybe Action
 
 callOrNode :: Env -> Render -> Recognize
 callOrNode env render expr =
-    node env render expr <|> do
-        call <- ordinaryCall env expr
-        pure ((Nothing,) <$> renderCall (input env render) call)
+    ((Nothing,) <$>)
+        <$> returningScalarIn (input render) (isolated render) env expr
+        <|> node env render expr
+        <|> ((Nothing,) <$>)
+            <$> emitSaturatedIn env (input render env) expr Returning
+        <|> do
+            call <- ordinaryCall env expr
+            pure ((Nothing,) <$> renderCall (input render env) call)
+        <|> callable env render expr
+        <|> negated env render expr
+
+callable :: Env -> Render -> Recognize
+callable env render expr = case unLoc expr of
+    HsApp {} -> case unLoc (fst (spine expr)) of
+        HsVar _ n | not (isComposition (unLoc n)) -> Nothing
+        _ -> Just build
+    OpApp _ _ (L _ (HsVar _ n)) _ | isComposition (unLoc n) -> Just build
+    _ -> Nothing
+    where
+        build =
+            (Nothing,)
+                <$> emitCallable
+                    (partialName env)
+                    (functionResolver env)
+                    (input render env)
+                    expr
+
+negated :: Env -> Render -> Recognize
+negated env render expr = case unLoc expr of
+    NegApp _ nested _ ->
+        Just ((Nothing,) . negatedAction <$> subAction env render nested)
+    _ -> Nothing
+
+subAction :: Env -> Render -> LHsExpr GhcRn -> Build O.Expr
+subAction env render field = case wrapped env (callOrNode env render) field of
+    Just build -> snd <$> build
+    Nothing -> lift (render env field)
 
 node :: Env -> Render -> Recognize
 node env render expr = case constructorSite (constructorResolver env) expr of
@@ -81,15 +121,16 @@ node env render expr = case constructorSite (constructorResolver env) expr of
                 suspendChild build slot
             | otherwise = do
                 FieldAction {prerequisites, actionBody} <-
-                    fieldAction env (input env render) value field
+                    fieldAction
+                        env
+                        (input render env)
+                        (subAction env render)
+                        field
                 let name
                         | compound actionBody =
                             Just (plannedAction env (fieldActionKey field))
                         | otherwise = Nothing
                 suspend prerequisites slot (name, actionBody)
-        value field = case wrapped env (callOrNode env render) field of
-            Just build -> snd <$> build
-            Nothing -> lift (render field)
 
 wrapped :: Env -> Recognize -> Recognize
 wrapped env recognize = go

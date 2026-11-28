@@ -8,9 +8,11 @@ import Cost.Translate (translateFile)
 import Data.List (isInfixOf)
 import Data.Maybe (mapMaybe)
 import GeneratedConstruction (checkGeneratedConstruction)
-import GeneratedFunctions (checkTopLevelFunctions, parseHaskellModule)
-import GeneratedSyntax (arguments, expressionVariable, patternVariable, valueBinding)
-import GHC
+import GeneratedFunctions (checkTopLevelFunctions)
+import GeneratedSyntax (Binding, arguments, expressionVariable, generatedBindings, patternVariable, valueBinding)
+import GHC (ExprLStmt, GhcPs, HsExpr(..), StmtLR(..), unLoc)
+import GHC.Types.Name.Reader (RdrName)
+import GHC.Types.SrcLoc (GenLocated(..))
 import Paths_cost_translate (getDataFileName)
 import ReferenceRunner (ReferenceEnvironment, comparer)
 import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, getTemporaryDirectory)
@@ -29,6 +31,7 @@ checkCapturedKeySharing environment = do
         checkFixture environment support (root </> label) label
     forM_ ["Overlap.hs", "TwoKeys.hs", "Ambiguous.hs"] $ \fixture ->
         checkControl (root </> fixture) fixture
+    getDataFileName "test/captured-key-controls/ActionAliases.hs" >>= checkActionAliases
     putStrLn "PASS: captured-key-sharing / complete construction passed before O0/O2 caller compilation; local native sharing and controls unchanged"
 
 checkFixture :: ReferenceEnvironment -> FilePath -> FilePath -> String -> IO ()
@@ -43,10 +46,9 @@ checkFixture environment support root label = do
             copyFile (fixtures </> file) (sandbox </> file)
     translateFile (actual </> "Example.hs") output >>= either fail pure
     checkTopLevelFunctions (actual </> "Example.hs") output
-    owners <- ownerBindings output
-    let expressions = concatMap collectAst owners :: [HsExpr GhcPs]
-        calls = [pretty (unLoc name) | HsVar _ name <- expressions]
-    unless (case owners of [owner] -> singleProjectedProducer owner; _ -> False) $
+    owner <- generatedBindings output >>= ($ "viewsM")
+    let calls = map pretty (references owner)
+    unless (singleProjectedProducer owner) $
         fail "captured producer must be invoked once at one lazy root"
     when (any (`elem` calls) ["sharedAt", "sharedAtBy", "M.eval", "M.value"]) $
         fail "captured producer must use the inferred native root and structural views, not the legacy evaluator"
@@ -62,23 +64,36 @@ checkFixture environment support root label = do
 
 -- Trace the two views consumed by the fixture, ignoring mapThunk calls that
 -- convert fields inside a view. Both arguments must reach the same allocation.
-singleProjectedProducer :: HsBind GhcPs -> Bool
+singleProjectedProducer :: Binding -> Bool
 singleProjectedProducer owner = case traverse (root [] False) inputs of
-    Just (first@(_, producer) : rest) -> all (== first) rest && length (filter (== producer) referenced) == 1
+    Just (first@(_, producer) : rest) -> all (== first) rest && usedOnce producer
     _ -> False
   where
     inputs = concat [[left, right] | expr <- collectAst owner,
                      Just [_, left, right] <- [arguments "selectM" expr]]
-    referenced = [unLoc name | HsVar _ name <- collectAst owner :: [HsExpr GhcPs]]
     aliases = mapMaybe valueBinding (collectAst owner)
+    definitions n = [rhs | (alias, rhs) <- aliases, alias == n]
     allocations = [(slot, action) | L _ (BindStmt _ pat rhs) <- collectAst owner :: [ExprLStmt GhcPs],
                    Just slot <- [patternVariable pat], Just [action] <- [arguments "M.lazy" rhs]]
+    origin seen n
+        | n `elem` seen = Nothing
+        | otherwise = case definitions n of
+            [rhs] | Just next <- expressionVariable rhs -> origin (n : seen) next
+            [_] -> Just n
+            [] -> Just n
+            _ -> Nothing
+    -- Each alias contributes one reference in its definition. Exactly one
+    -- other use of the producer or any alias may remain: the actual suspension.
+    usedOnce producer =
+        let family = producer : [alias | (alias, _) <- aliases, alias /= producer,
+                                 origin [] alias == Just producer]
+        in length (filter (`elem` family) (references owner)) == length family
     root seen mapped expr
         | Just [_, input] <- arguments "mapThunk" expr = root seen True input
         | Just n <- expressionVariable expr, n `notElem` seen =
-            case ([rhs | (alias, rhs) <- aliases, alias == n], [a | (slot, a) <- allocations, slot == n]) of
+            case (definitions n, [a | (slot, a) <- allocations, slot == n]) of
                 ([rhs], []) -> root (n : seen) mapped rhs
-                ([], [a]) | mapped -> (n,) <$> expressionVariable a
+                ([], [a]) | mapped -> (n,) <$> (expressionVariable a >>= origin [])
                 _ -> Nothing
         | otherwise = Nothing
 
@@ -95,16 +110,20 @@ checkControl sandbox fixture = do
             fail "a genuinely ambiguous dictionary must retain its diagnostic and not publish"
     else do
         either fail pure result
-        bindings <- ownerBindings generated
-        let refs = [pretty (unLoc name) | b <- bindings, HsVar _ name <- collectAst b :: [HsExpr GhcPs]]
+        owner <- generatedBindings generated >>= ($ "viewsM")
+        let refs = map pretty (references owner)
         unless (any (`elem` refs) ["sharedAt", "sharedAtBy"]) $
             fail (fixture ++ ": multiple keys must retain their existing fallback")
 
-ownerBindings :: FilePath -> IO [HsBind GhcPs]
-ownerBindings output = do
-    ast <- parseHaskellModule output
-    pure [b | L _ (ValD _ b@(FunBind _ name _)) <- hsmodDecls ast,
-              pretty (unLoc name) == "viewsM"]
+references :: Binding -> [RdrName]
+references owner = [unLoc name | HsVar _ name <- collectAst owner :: [HsExpr GhcPs]]
+
+checkActionAliases :: FilePath -> IO ()
+checkActionAliases file = do
+    select <- generatedBindings file
+    forM_ [("oneAllocation", True), ("extraAllocation", False), ("distinctViews", False)] $ \(target, expected) -> do
+        actual <- singleProjectedProducer <$> select target
+        unless (actual == expected) (fail ("captured-key sharing alias control: " ++ target))
 
 build :: FilePath -> FilePath -> String -> String -> [String] -> String -> IO FilePath
 build support sandbox entry filename packages optimization = do
