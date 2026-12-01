@@ -21,7 +21,8 @@ import GeneratedSyntax
 -- Each bind extends the lexical scope only for the subsequent statements.
 data Shape = Use String | Call String [Shape] | Number Integer
            | Block [Step] Shape | If Shape Shape Shape | Case Shape [Alternative]
-data Step = Run Shape | Bind String Shape | Define String Shape
+           | Let String Shape Shape
+data Step = Run Shape | Bind String Shape
 type Alternative = (String, [String], Shape)
 type Scope = [(RdrName, String)]
 
@@ -97,8 +98,8 @@ shapes =
         (force "second") (Block [Bind "other" (force "second")] (ret (Call "-" [value, Use "other"]))))
     , ("checkedFlagM", ["flag"], entry "flag" $ If value
         (ret (Call "==" [value, Call "True" []])) (ret (Call "False" [])))
-    , ("givenAddM", ["input"], Block [tick, Define "sum" givenSum, Bind "field" (suspend (Use "sum"))]
-        (ret (Call "M.JustT" [Use "field"])))
+    , ("givenAddM", ["input"], Block [tick] $ Let "sum" givenSum
+        (Call "<$>" [Call "M.JustT" [], suspend (Use "sum")]))
     ]
   where
     value = Use "scalar"
@@ -119,10 +120,11 @@ shapes =
         ] (ret (Call "+" [Use "lhs", Use "rhs"]))
     -- Both suspensions belong to the chosen constructor branch. The argument
     -- uses the dominating guard value; the field itself delays the whole call.
-    field op callee forwarded constructor heads = Block
-        [ Bind "argument" (suspend (ret (Call op [value, Number 1])))
-        , Bind "field" (suspend (Call callee (Use "argument" : forwarded)))
-        ] (ret (Call constructor (heads ++ [Use "field"])))
+    field op callee forwarded constructor heads = Call "<$>"
+        [ Call constructor heads
+        , Block [Bind "argument" (suspend (ret (Call op [value, Number 1])))]
+            (suspend (Call callee (Use "argument" : forwarded)))
+        ]
 
 -- The successful branch may demand the original lazy alias. Only the failed
 -- comparison must use the scalar already obtained from the input.
@@ -197,6 +199,11 @@ match scope shape expression = case shape of
     Block steps result
         | Just (statements, final) <- block expression -> checkSteps scope steps statements result final
         | otherwise -> expected "an ordinary do block"
+    Let role action body
+        | HsLet _ (HsValBinds _ (ValBinds _ bindings [])) final <- bareExpression expression
+        , [L _ binding] <- bagToList bindings, Just (name, actual) <- valueBinding binding ->
+            match scope action actual >> match ((name, role):scope) body final
+        | otherwise -> expected "a let binding for the computed action"
     If predicate yes no
         | HsIf _ test positive negative <- bareExpression expression ->
             match scope predicate test >> match scope yes positive >> match scope no negative
@@ -232,10 +239,7 @@ checkSteps scope (step:steps) (s:ss) result final = case (step, unLoc s) of
         match scope action actual >> checkSteps scope steps ss result final
     (Bind role action, BindStmt _ pat actual) | Just name <- patternVariable pat ->
         match scope action actual >> checkSteps ((name, role):scope) steps ss result final
-    (Define role action, LetStmt _ (HsValBinds _ (ValBinds _ bindings [])))
-        | [L _ binding] <- bagToList bindings, Just (name, actual) <- valueBinding binding ->
-            match scope action actual >> checkSteps ((name, role):scope) steps ss result final
-    _ -> problem (getLocA s) "the next action, bind, or definition in this block"
+    _ -> problem (getLocA s) "the next action or bind in this block"
 checkSteps _ [] (s:_) _ _ = problem (getLocA s) "the block result without another action"
 checkSteps _ (_:_) [] _ final = problem (getLocA final) "another action before the block result"
 

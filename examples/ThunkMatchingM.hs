@@ -318,8 +318,9 @@ sameCaseM arg0
   = do (M.tick :: M.MemoristM ())
        caseThunk0 <- M.lazy
                        ((sharedM :: M.MemoristM Int) :: M.MemoristM Int)
-       arg0' <- M.lazy ((sharedM :: M.MemoristM Int) :: M.MemoristM Int)
-       pure (M.PairT arg0' (caseThunk0 :: M.Th Int))
+       (M.PairT
+          <$> M.lazy ((sharedM :: M.MemoristM Int) :: M.MemoristM Int))
+         <*> pure (caseThunk0 :: M.Th Int)
 
 sameGuardM ::
   forall (t :: Type). M.Th t -> M.MemoristM (M.PairT Int Int)
@@ -327,8 +328,9 @@ sameGuardM arg0
   = do (M.tick :: M.MemoristM ())
        guardThunk0 <- M.lazy
                         ((sharedM :: M.MemoristM Int) :: M.MemoristM Int)
-       arg0' <- M.lazy ((sharedM :: M.MemoristM Int) :: M.MemoristM Int)
-       pure (M.PairT arg0' (guardThunk0 :: M.Th Int))
+       (M.PairT
+          <$> M.lazy ((sharedM :: M.MemoristM Int) :: M.MemoristM Int))
+         <*> pure (guardThunk0 :: M.Th Int)
 
 differentM ::
   forall (t :: Type). M.Th t -> M.MemoristM (M.PairT Int Integer)
@@ -336,8 +338,9 @@ differentM arg0
   = do (M.tick :: M.MemoristM ())
        guardThunk0 <- M.lazy
                         ((sharedM :: M.MemoristM Integer) :: M.MemoristM Integer)
-       arg0' <- M.lazy ((sharedM :: M.MemoristM Int) :: M.MemoristM Int)
-       pure (M.PairT arg0' (guardThunk0 :: M.Th Integer))
+       (M.PairT
+          <$> M.lazy ((sharedM :: M.MemoristM Int) :: M.MemoristM Int))
+         <*> pure (guardThunk0 :: M.Th Integer)
 
 localDictionariesM ::
   forall (t :: Type).
@@ -350,12 +353,13 @@ localDictionariesM arg0
                   workM arg0'
        value0 <- M.lazy (valuebody :: M.MemoristM Integer)
        value1 <- M.lazy (valuebody :: M.MemoristM Int)
-       arg2 <- M.lazy
-                 (pure
-                    (M.PairT
-                       (((value1 :: M.Th Int) :: M.Th Int) :: M.Th Int)
-                       ((value0 :: M.Th Integer) :: M.Th Integer)))
-       pure (M.PairT ((value1 :: M.Th Int) :: M.Th Int) arg2)
+       M.PairT ((value1 :: M.Th Int) :: M.Th Int)
+         <$>
+           M.lazy
+             (pure
+                (M.PairT
+                   (((value1 :: M.Th Int) :: M.Th Int) :: M.Th Int)
+                   ((value0 :: M.Th Integer) :: M.Th Integer)))
 
 guardAnnotatedM ::
   forall (a :: Type). M.Th a -> M.MemoristM (M.PairT a a)

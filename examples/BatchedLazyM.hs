@@ -427,9 +427,8 @@ checkM arg0
            -> do matched'' <- M.force field0
                  case matched'' of
                    L.NilT
-                     -> do arg0' <- M.lazy (reverseRearM rear)
-                           arg1 <- M.lazy (pure L.NilT)
-                           pure (BatchedT arg0' arg1)
+                     -> (BatchedT <$> M.lazy (reverseRearM rear))
+                          <*> M.lazy (pure L.NilT)
                    _ -> M.force arg0
 
 dequeueM ::
@@ -445,14 +444,11 @@ dequeueM arg0
                  case matched'' of
                    L.NilT -> pure M.NothingT
                    L.ConsT x front
-                     -> do let compute0
-                                 = do arg3 <- M.lazy (pure (BatchedT front rear))
-                                      checkM arg3
-                               build1
-                                 = do arg2 <- M.lazy compute0
-                                      pure (M.PairT x arg2)
-                           arg0' <- M.lazy build1
-                           pure (M.JustT arg0')
+                     -> let
+                          compute0
+                            = do arg1 <- M.lazy (pure (BatchedT front rear))
+                                 checkM arg1
+                        in M.JustT <$> M.lazy (M.PairT x <$> M.lazy compute0)
 
 enqueueM ::
   forall (a :: Type).
@@ -462,14 +458,10 @@ enqueueM arg0 x
        matched' <- M.force arg0
        case matched' of
          BatchedT front rear
-           -> do let build0
-                       = do arg2 <- M.lazy (pure (L.ConsT x rear))
-                            pure (BatchedT front arg2)
-                 arg0' <- M.lazy build0
+           -> do arg0' <- M.lazy
+                            (BatchedT front <$> M.lazy (pure (L.ConsT x rear)))
                  checkM arg0'
 
 emptyM :: forall (a :: Type). M.MemoristM (BatchedT a)
 emptyM
-  = do arg0 <- M.lazy (pure L.NilT)
-       arg1 <- M.lazy (pure L.NilT)
-       pure (BatchedT arg0 arg1)
+  = (BatchedT <$> M.lazy (pure L.NilT)) <*> M.lazy (pure L.NilT)

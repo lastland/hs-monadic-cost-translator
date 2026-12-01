@@ -16,6 +16,10 @@ longList x = More (End [x, x, x, x, x, x])
 
 data Packet a = Packet { stamp :: Int, contents :: a }
 
+-- A fresh first field, followed by a reused field in declaration order.
+mixed :: Int -> Packet Int
+mixed x = Packet { contents = x, stamp = 7 }
+
 bad :: a -> a
 bad _ = error "demanded first cell"
 

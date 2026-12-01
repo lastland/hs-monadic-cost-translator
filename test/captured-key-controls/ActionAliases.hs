@@ -30,3 +30,11 @@ distinctViews key = do
     other <- M.lazy (pure 7)
     let alias = other
     selectM key (mapThunk id root) (mapThunk id alias)
+
+-- This duplicate is an inline operand, not the RHS of a bind statement.
+applicativeDuplicate :: k -> M.MemoristM (M.PairT Int Int)
+applicativeDuplicate key = do
+    let alias = producer
+    root <- M.lazy alias
+    _ <- M.PairT root <$> M.lazy alias
+    selectM key (mapThunk id root) (mapThunk id root)

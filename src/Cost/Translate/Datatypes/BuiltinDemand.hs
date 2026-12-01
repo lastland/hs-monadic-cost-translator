@@ -1,6 +1,6 @@
 module Cost.Translate.Datatypes.BuiltinDemand (builtinDemandSupport) where
 
-import Cost.Translate.Datatypes.Constructor (applicative, patternFor)
+import Cost.Translate.Datatypes.Constructor (patternFor)
 import Cost.Translate.Datatypes.DemandSupport
 import Cost.Translate.Output qualified as O
 
@@ -15,12 +15,13 @@ listDemand =
         , O.val
             generationName
             [O.p budgetName, patternFor "L.ConsT" [headName, tailName]]
-            (applicative "L.ConsD" [field half headName, field half tailName])
+            (O.applicative (O.v "L.ConsD") fields)
         , shrinkTwo "L.ConsT" "L.ConsD" headName tailName "dh" "dt"
         , emptyShrink
         ]
     where
         headName = "h"
+        fields = [field half headName, field half tailName]
         nilDemand = O.ret (O.v "L.NilD")
 
 maybeDemand :: O.Decl
@@ -34,7 +35,7 @@ maybeDemand =
         , O.val
             generationName
             [O.p budgetName, justPattern]
-            (applicative justDemand [field (O.v budgetName) tailName])
+            (O.applicative (O.v justDemand) [field (O.v budgetName) tailName])
         , O.val
             shrinkName
             [justPattern, patternFor justDemand [demandName]]
@@ -58,7 +59,7 @@ pairDemand =
         [ O.val
             generationName
             [O.p budgetName, patternFor pairTarget [firstField, secondField]]
-            (applicative "M.PairD" fields)
+            (O.applicative (O.v "M.PairD") fields)
         , shrinkTwo pairTarget "M.PairD" firstField secondField "da" "db"
         ]
     where

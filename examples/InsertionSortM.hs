@@ -197,17 +197,14 @@ insertM x ys
   = do (M.tick :: M.MemoristM ())
        matched' <- M.force ys
        case matched' of
-         L.NilT
-           -> do arg1 <- M.lazy (pure L.NilT)
-                 pure (L.ConsT x arg1)
+         L.NilT -> L.ConsT x <$> M.lazy (pure L.NilT)
          L.ConsT y rest
            -> do xValue <- M.force x
                  yValue <- M.force y
                  if xValue <= yValue then
                      pure (L.ConsT x ys)
                  else
-                     do arg7 <- M.lazy (insertM x rest)
-                        pure (L.ConsT y arg7)
+                     L.ConsT y <$> M.lazy (insertM x rest)
 
 insertionSortM ::
   forall (a :: Type).

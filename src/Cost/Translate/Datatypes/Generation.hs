@@ -91,8 +91,8 @@ emitGen c =
     O.val generationName [O.p budgetName, targetPattern] $
         withWitnesses
             (demandWitnesses c)
-            ( applicative
-                (demandCon c)
+            ( O.applicative
+                (O.v (demandCon c))
                 [O.call "genField" [budget c, O.v x] | x <- fieldNames c]
             )
     where
@@ -127,8 +127,8 @@ fieldDemandName = (++ "d")
 
 emitArbitrary :: Constructor -> O.Expr
 emitArbitrary c =
-    applicative
-        (demandCon c)
+    O.applicative
+        (O.v (demandCon c))
         [O.call "arbitraryField" [budget c] | _ <- fieldNames c]
 
 budget :: Constructor -> O.Expr

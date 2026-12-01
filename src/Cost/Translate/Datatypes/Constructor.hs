@@ -4,7 +4,6 @@ module Cost.Translate.Datatypes.Constructor
     , constructorInfo
     , withWitnesses
     , patternFor
-    , applicative
     ) where
 
 import Control.Monad (unless, when)
@@ -92,11 +91,6 @@ withWitnesses constraints body = foldr wrap body constraints
 
 patternFor :: String -> [String] -> O.Pat
 patternFor con = O.conP con . map O.p
-
-applicative :: String -> [O.Expr] -> O.Expr
-applicative con [] = O.ret (O.v con)
-applicative con (field : fields) =
-    foldl (O.op "<*>") (O.op "<$>" (O.v con) field) fields
 
 targetSuffix :: String
 targetSuffix = "T"

@@ -2,8 +2,8 @@ module ConstructorLayoutChecks (checkConstructorLayout) where
 
 import Control.Monad (forM_, guard, unless, when)
 import Data.Data (Data, cast, gmapQ)
-import Data.List (sort, unsnoc)
-import Data.Maybe (isJust, mapMaybe)
+import Data.List (unsnoc)
+import Data.Maybe (isJust)
 import GHC
     ( ExprLStmt, GhcPs, HsBind, HsBindLR(..), HsExpr(..), HsLocalBindsLR(..), HsOuterTyVarBndrs(..)
     , HsOverLit(..), HsSigType(..), HsType(..), HsWildCardBndrs(..), LHsType
@@ -13,31 +13,45 @@ import GHC.Types.Name.Reader (RdrName)
 import GHC.Types.SrcLoc (GenLocated(..))
 import GHC.Types.SourceText (il_value)
 import GeneratedSyntax
+import Paths_cost_translate (getDataFileName)
 
 checkConstructorLayout :: (String -> IO Binding) -> IO ()
 checkConstructorLayout select = do
-    let checked name = do
+    let check name predicate = do
             binding <- select name
-            checkSuspensions name binding
-            pure binding
-    sample <- checked "sampleM"
-    let numbers = sort (mapMaybe inlineInteger (suspensions (m_grhss sample)))
-    unless (numbers == [7, 8, 9]) $
-        fail ("sampleM: expected inline suspended literals 7, 8, 9; got " ++ show numbers)
-    _ <- checked "branchM"
-    select "computedFieldM" >>= checkBothNamed "computedFieldM" (returnedFields "M.PairT")
-    select "siblingArgumentsM" >>= checkBothNamed "siblingArgumentsM" (arguments "readSiblingsM" . result . flow)
-    checked "scopedFieldM" >>= checkQuantifiedScope
-    checked "functionalFieldM" >>= checkFunctionalScope
-    bounded checked "shallowM" ["deepM", "longListM"]
-    bounded checked "alternatingShortM" ["alternatingLongM"]
-    bounded checked "negateShortM" ["negateLongM"]
-    -- A strict primitive can suspend an ordinary call operand as well as the fields.
-    bounded select "scalarShortM" ["scalarLongM"]
+            unless (isJust (predicate binding)) (fail (name ++ ": wrong constructor or allocation layout"))
+    check "sampleM" sampleTree
+    forM_ [("shallowM", 1, 2), ("deepM", 5, 2), ("longListM", 1, 6)] $
+        \(name, layers, size) -> check name (reusedTree layers size)
+    controls <- getDataFileName "test/constructor-layout-controls/LayoutControls.hs" >>= generatedBindings
+    forM_ [("direct", True), ("helper", False), ("escaped", False)] $ \(name, expected) -> do
+        specimen <- controls name
+        unless (isJust (reusedTree 1 1 specimen) == expected) $
+            fail ("constructor layout control: " ++ name)
+    check "computedFieldM" computedFields
+    check "siblingArgumentsM" siblingArguments
+    check "mixedM" $ \binding -> do
+        [x] <- traverse patternVariable (m_pats binding)
+        body <- oneRhs binding
+        ([], [stamp, contents]) <- applicativeFields "PacketT" (result (flow body))
+        guard ((unary "M.lazy" stamp >>= inlineInteger) == Just 7)
+        guard ((unary "pure" contents >>= expressionVariable) == Just x)
+    check "taggedM" $ \binding -> do
+        params <- traverse patternVariable (m_pats binding)
+        body <- oneRhs binding
+        slots <- unary "pure" (result (flow body)) >>= arguments "M.PairT"
+        guard (traverse expressionVariable slots == Just params)
+    select "branchM" >>= \binding -> unless (nestedDefinitions (m_grhss binding) == 0) $
+        fail "branchM: unexpected constructor helper in a record branch"
+    select "scopedFieldM" >>= checkQuantifiedScope
+    select "functionalFieldM" >>= checkFunctionalScope
+    bounded "alternatingShortM" ["alternatingLongM"]
+    bounded "negateShortM" ["negateLongM"]
+    bounded "scalarShortM" ["scalarLongM"]
   where
-    bounded load short longer = do
+    bounded short longer = do
         let depths name = do
-                body <- m_grhss <$> load name
+                body <- m_grhss <$> select name
                 pure (blockDepth body, nestedDefinitions body)
         reference@(blocks, defs) <- depths short
         forM_ longer $ \name -> do
@@ -46,22 +60,6 @@ checkConstructorLayout select = do
                 fail ("constructor layout depth (blocks, helpers): " ++ short ++ " " ++ show reference ++
                     ", " ++ name ++ " " ++ show actual)
 
-suspensions :: Data a => a -> [Expr]
-suspensions tree =
-    [action | expr <- collectAst tree, isCall (unLoc expr), Just [action] <- [arguments "M.lazy" expr]]
-  where
-    -- Inspect the application itself once, regardless of wrappers around it.
-    isCall HsApp{} = True
-    isCall OpApp{} = True
-    isCall _ = False
-
-definedActions :: Data a => a -> [(RdrName, MatchGroup GhcPs Expr)]
-definedActions tree =
-    [(unLoc n, body) | FunBind _ n body <- collectAst tree :: [HsBind GhcPs]]
-
-suspendedNames :: [Expr] -> [RdrName]
-suspendedNames = mapMaybe (expressionVariable . fst . application)
-
 inlineInteger :: Expr -> Maybe Integer
 inlineInteger action = do
     [value] <- arguments "pure" action
@@ -69,36 +67,79 @@ inlineInteger action = do
     HsIntegral number <- pure (ol_val literal)
     pure (il_value number)
 
-checkSuspensions :: String -> Binding -> IO ()
-checkSuspensions name binding = do
-    let body = m_grhss binding
-        locals = map fst (definedActions body)
-        actions = suspensions body
-    unless (any (`elem` locals) (suspendedNames actions)) $
-        fail (name ++ ": expected a local action passed to M.lazy")
-    unless (all inlineAction actions) $
-        fail (name ++ ": M.lazy still contains an anonymous compound field action")
-  where
-    inlineAction action = case bareExpression action of
-        HsDo{} -> False
-        HsLet{} -> False
-        HsCase{} -> False
-        HsIf{} -> False
-        _ -> null (suspensions action)
+-- A pure tree has exactly the entry block; every interior edge is an
+-- applicative operand, never a sibling allocation or an assembly helper.
+reusedTree :: Int -> Int -> Binding -> Maybe ()
+reusedTree layers size binding = do
+    [p] <- pure (m_pats binding)
+    x <- patternVariable p
+    body <- oneRhs binding
+    Flow [] [L _ (BodyStmt _ tick _ _)] end <- pure (flow body)
+    [] <- arguments "M.tick" tick
+    nest layers end >>= reusedSpine x size
 
--- Follow both fields of the returned pair (or both arguments of the consumer)
--- to their own allocations. Nested arguments of an ordinary call can be inline.
-checkBothNamed :: String -> (Expr -> Maybe [Expr]) -> Binding -> IO ()
-checkBothNamed name fields binding = unless (isJust witness) $
-    fail (name ++ ": expected both constructor fields/arguments to suspend named actions")
+nest :: Int -> Expr -> Maybe Expr
+nest 0 e = child "EndT" e
+nest n e = child "MoreT" e >>= nest (n - 1)
+
+child :: String -> Expr -> Maybe Expr
+child con e = do
+    ([], [operand]) <- applicativeFields con e
+    unary "M.lazy" operand
+
+nil :: Expr -> Maybe ()
+nil e = do
+    [] <- unary "pure" e >>= arguments "L.NilT"
+    pure ()
+
+reusedSpine :: RdrName -> Int -> Expr -> Maybe ()
+reusedSpine _ 0 e = nil e
+reusedSpine x n e = do
+    ([h], [t]) <- applicativeFields "L.ConsT" e
+    guard (expressionVariable h == Just x)
+    unary "M.lazy" t >>= reusedSpine x (n - 1)
+
+sampleTree :: Binding -> Maybe ()
+sampleTree binding = do
+    body <- oneRhs binding
+    Flow [] [_] end <- pure (flow body)
+    slot <- unary "readNestedM" end
+    boundArgument "M.lazy" body slot >>= nest 1 >>= literals [7, 8, 9]
   where
-    witness = do
-        body <- oneRhs binding
-        [left, right] <- fields body
-        guard (expressionVariable left /= expressionVariable right)
-        forM_ [left, right] $ \slot -> do
-            action <- boundArgument "M.lazy" body slot
-            guard (isJust (localValue body action))
+    literals [] e = nil e
+    literals (n:ns) e = do
+        ([], [h, t]) <- applicativeFields "L.ConsT" e
+        guard ((unary "M.lazy" h >>= inlineInteger) == Just n)
+        unary "M.lazy" t >>= literals ns
+
+siblingArguments :: Binding -> Maybe ()
+siblingArguments binding = do
+    [x, y] <- traverse patternVariable (m_pats binding)
+    body <- oneRhs binding
+    [a, b] <- arguments "readSiblingsM" (result (flow body))
+    forM_ [(x, a), (y, b)] $ \(param, slot) ->
+        boundArgument "M.lazy" body slot >>= reusedSpine param 1
+
+-- The second operand allocates its closed tag before suspending taggedM.
+-- The doubled argument must instead be allocated by that suspended call.
+computedFields :: Binding -> Maybe ()
+computedFields binding = do
+    [x] <- traverse patternVariable (m_pats binding)
+    body <- oneRhs binding
+    ([], [left, right]) <- applicativeFields "M.PairT" (result (flow body))
+    first <- unary "M.lazy" left >>= localValue body
+    [input, increment] <- unary "pure" (result (flow first)) >>= arguments "+"
+    guard ((boundArgument "M.force" first input >>= expressionVariable) == Just x)
+    one <- boundArgument "M.force" first increment >>= boundArgument "M.lazy" first
+    guard (inlineInteger one == Just 1)
+    action <- unary "M.lazy" (result (flow right)) >>= localValue right
+    [tag, sumSlot] <- arguments "taggedM" (result (flow action))
+    guard ((boundArgument "M.lazy" right tag >>= inlineInteger) == Just 7)
+    summed <- boundArgument "M.lazy" action sumSlot
+    expression <- unary "pure" (result (flow summed))
+    [a, b] <- arguments "+" expression
+    forM_ [a, b] $ \slot ->
+        guard ((boundArgument "M.force" summed slot >>= expressionVariable) == Just x)
 
 -- Follow the return path without descending into unrelated sibling RHSs.
 data Flow = Flow { groups :: [HsValBinds GhcPs], statements :: [ExprLStmt GhcPs], result :: Expr }
@@ -129,16 +170,6 @@ boundArgument operation body slot = do
     name <- expressionVariable slot
     unique [x | L _ (BindStmt _ pat rhs) <- statements (flow body), patternVariable pat == Just name,
         Just [x] <- [arguments operation rhs]]
-
-returnedFields :: String -> Expr -> Maybe [Expr]
-returnedFields con body = do
-    [value] <- arguments "pure" (result (flow body))
-    arguments con value
-
-justAction :: Expr -> Maybe Expr
-justAction body = do
-    [field] <- returnedFields "M.JustT" body
-    boundArgument "M.lazy" body field
 
 signed :: Expr -> Maybe (Expr, HsSigType GhcPs)
 signed (L _ (HsPar _ inner)) = signed inner
@@ -187,13 +218,13 @@ checkQuantifiedScope binding = unless (isJust witness) $
         [pat] <- pure (m_pats method)
         param <- patternVariable pat
         body <- oneRhs method
-        (region, boundary) <- justAction body >>= localValue body >>= signedResult
+        (region, boundary) <- child "M.JustT" (result (flow body)) >>= signedResult
         path <- typePath (sig_body boundary)
         let concrete = ["M.MemoristM", "M.MaybeT", "L.ListT", "M.MaybeT", "Int"]
         guard (length path == length concrete && and (zipWith named concrete path))
-        list <- justAction region >>= localValue region
-        [h, _] <- returnedFields "L.ConsT" list
-        call <- boundArgument "M.lazy" list h
+        list <- child "M.JustT" region
+        ([], [h, _]) <- applicativeFields "L.ConsT" list
+        call <- unary "M.lazy" h
         [arg] <- arguments "absentM" call
         (variable, annotation) <- signed arg
         HsOuterImplicit{} <- pure (sig_bndrs annotation)
@@ -208,8 +239,8 @@ checkFunctionalScope binding = unless (isJust witness) $
     witness = do
         body <- oneRhs binding
         HsCase _ subject _ <- pure (bareExpression (result (flow body)))
-        box <- boundArgument "M.force" body subject >>= boundArgument "M.lazy" body >>= localValue body
-        maker <- justAction box >>= localValue body
+        box <- boundArgument "M.force" body subject >>= boundArgument "M.lazy" body
+        maker <- child "M.JustT" box >>= localValue body
         [callback] <- arguments "pure" maker
         HsLam _ _ matches <- pure (bareExpression callback)
         [L _ lambda] <- pure (unLoc (mg_alts matches))

@@ -29,6 +29,7 @@ data-files:
     test/generated-construction/*.hs
     test/runtime-allocator/*.hs
     test/captured-key-controls/*.hs
+    test/constructor-layout-controls/*.hs
 extra-source-files:
     .githooks/pre-commit
     .hlint.yaml

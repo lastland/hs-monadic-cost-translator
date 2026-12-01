@@ -1,6 +1,6 @@
 module Generated
     ( NestedT(..), PacketT(..), sampleM, shallowM, deepM, longListM, branchM
-    , computedFieldM, siblingArgumentsM, scopedFieldM, alternatingShortM, alternatingLongM, functionalFieldM
+    , mixedM, computedFieldM, siblingArgumentsM, scopedFieldM, alternatingShortM, alternatingLongM, functionalFieldM
     , negateShortM, negateLongM, scalarShortM, scalarLongM
     ) where
 
@@ -40,6 +40,12 @@ shallowM, deepM, longListM :: M.Th Int -> M.MemoristM (NestedT (L.ListT Int))
 shallowM x = M.tick >> nest 1 (spine [x, x])
 deepM x = M.tick >> nest 5 (spine [x, x])
 longListM x = M.tick >> nest 1 (spine (replicate 6 x))
+
+mixedM :: M.Th Int -> M.MemoristM (PacketT Int)
+mixedM x = do
+    M.tick
+    stamp <- M.lazy (pure 7)
+    pure (PacketT stamp x)
 
 branchM :: M.Th (M.MaybeT a) -> M.Th a -> M.MemoristM (PacketT (M.PairT Int (L.ListT a)))
 branchM option outer = do

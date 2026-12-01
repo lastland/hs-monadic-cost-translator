@@ -4,14 +4,12 @@ module Cost.Translate.Frontend.Expression.Constructors
     ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (zipWithM)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, modify', runStateT)
 import Cost.Translate.Callable (emitCallable, isComposition, spine)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Arguments
-    ( Argument
-    , FieldAction (..)
+    ( FieldAction (..)
     , Prepare
     , PrepareIn
     , Render
@@ -26,22 +24,22 @@ import Cost.Translate.Frontend.Resolve (constructorResolver, functionResolver)
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (Destination (Returning))
-import Data.Bifunctor (first, second)
+import Data.Bifunctor (first)
 import GHC
 
 type Build = StateT [O.Decl] (Either String)
-type Action = Build (Maybe String, O.Expr)
-type Field = String -> Build Argument
+type Action = Build O.Expr
+data Field = Reused O.Expr | Fresh O.Expr
 
-collectAction :: Action -> Either String (Maybe String, O.Expr)
+collectAction :: Action -> Either String O.Expr
 collectAction build = do
-    ((name, body), declarations) <- runStateT build []
-    pure (name, O.letE (reverse declarations) body)
+    (body, declarations) <- runStateT build []
+    pure (O.letE (reverse declarations) body)
 
 emitCallOrConstruction ::
     Env -> Render -> LHsExpr GhcRn -> Maybe (Either String O.Expr)
 emitCallOrConstruction env render =
-    fmap (fmap snd . collectAction) . callOrNode env render
+    fmap collectAction . callOrNode env render
 
 prepareThunk :: Env -> Render -> Prepare
 prepareThunk env render slot expr = do
@@ -52,7 +50,7 @@ input :: Render -> Env -> PrepareIn Build
 input render env slot expr
     | Just thunk <- reuseThunk env expr = pure ([], thunk)
     | Just build <- wrapped env (callOrNode env render) expr =
-        suspendChild build slot
+        suspendArgument slot <$> build
     | otherwise = suspendArgument slot <$> lift (render env expr)
 
 isolated :: Render -> Env -> PrepareIn Build
@@ -62,14 +60,12 @@ type Recognize = LHsExpr GhcRn -> Maybe Action
 
 callOrNode :: Env -> Render -> Recognize
 callOrNode env render expr =
-    ((Nothing,) <$>)
-        <$> returningScalarIn (input render) (isolated render) env expr
+    returningScalarIn (input render) (isolated render) env expr
         <|> node env render expr
-        <|> ((Nothing,) <$>)
-            <$> emitSaturatedIn env (input render env) expr Returning
+        <|> emitSaturatedIn env (input render env) expr Returning
         <|> do
             call <- ordinaryCall env expr
-            pure ((Nothing,) <$> renderCall (input render env) call)
+            pure (renderCall (input render env) call)
         <|> callable env render expr
         <|> negated env render expr
 
@@ -82,43 +78,43 @@ callable env render expr = case unLoc expr of
     _ -> Nothing
     where
         build =
-            (Nothing,)
-                <$> emitCallable
-                    (partialName env)
-                    (functionResolver env)
-                    (input render env)
-                    expr
+            emitCallable
+                (partialName env)
+                (functionResolver env)
+                (input render env)
+                expr
 
 negated :: Env -> Render -> Recognize
 negated env render expr = case unLoc expr of
     NegApp _ nested _ ->
-        Just ((Nothing,) . negatedAction <$> subAction env render nested)
+        Just (negatedAction <$> subAction env render nested)
     _ -> Nothing
 
 subAction :: Env -> Render -> LHsExpr GhcRn -> Build O.Expr
 subAction env render field = case wrapped env (callOrNode env render) field of
-    Just build -> snd <$> build
+    Just build -> build
     Nothing -> lift (render env field)
 
 node :: Env -> Render -> Recognize
 node env render expr = case constructorSite (constructorResolver env) expr of
     Just (Fields con fields) ->
-        Just (construct env (argumentKey expr) con (map fieldPlan fields))
-    Just (Cells xs) -> Just (list (listCellKeys expr xs))
+        Just (construct con <$> traverse fieldPlan fields)
+    Just (Cells xs) -> Just (list xs)
     Just InvalidRecord ->
         Just (lift (Left "record construction field layout mismatch"))
     Nothing -> Nothing
     where
-        list [] = pure (Nothing, O.ret (O.v "L.NilT"))
-        list ((key, x) : xs) =
-            construct env key "L.ConsT" [child x, suspendChild (list xs)]
-        fieldPlan = maybe missing child
-        missing slot = pure (suspendArgument slot absent)
+        list [] = pure (O.ret (O.v "L.NilT"))
+        list (x : xs) = do
+            headField <- child x
+            tailAction <- list xs
+            pure (construct "L.ConsT" [headField, Fresh (lazyThunk tailAction)])
+        fieldPlan = maybe (pure (Fresh (lazyThunk absent))) child
         absent = O.ret (failureExpr "source missing record field")
-        child field slot
-            | Just thunk <- reuseThunk env field = pure ([], thunk)
+        child field
+            | Just thunk <- reuseThunk env field = pure (Reused thunk)
             | Just build <- wrapped env (node env render) field =
-                suspendChild build slot
+                Fresh . lazyThunk <$> build
             | otherwise = do
                 FieldAction {prerequisites, actionBody} <-
                     fieldAction
@@ -126,11 +122,16 @@ node env render expr = case constructorSite (constructorResolver env) expr of
                         (input render env)
                         (subAction env render)
                         field
-                let name
-                        | compound actionBody =
-                            Just (plannedAction env (fieldActionKey field))
-                        | otherwise = Nothing
-                suspend prerequisites slot (name, actionBody)
+                let name = plannedAction env (fieldActionKey field)
+                    definition = O.val name [] actionBody
+                    allocate = lazyThunk (O.v name)
+                Fresh <$> case prerequisites of
+                    _
+                        | not (compound actionBody) ->
+                            pure (O.doE prerequisites (lazyThunk actionBody))
+                    [] -> allocate <$ modify' (definition :)
+                    before ->
+                        pure (O.doE (before ++ [O.letS [definition]]) allocate)
 
 wrapped :: Env -> Recognize -> Recognize
 wrapped env recognize = go
@@ -142,7 +143,7 @@ wrapped env recognize = go
 
 signedAction :: Env -> LHsExpr GhcRn -> LHsSigWcType GhcRn -> Action -> Action
 signedAction env expr sig action =
-    second (annotateAction env expr sig) <$> case sig_bndrs annotated of
+    annotateAction env expr sig <$> case sig_bndrs annotated of
         HsOuterExplicit _ (_ : _) -> lift (collectAction action)
         _ -> action
     where
@@ -158,23 +159,10 @@ compound e = any block (collect e :: [HsExpr GhcPs])
         block HsLam {} = True
         block _ = False
 
-construct :: Env -> String -> String -> [Field] -> Action
-construct env key con fields = do
-    arguments <- zipWithM ($) fields (argumentNames env key (length fields))
-    let name
-            | all (null . fst) arguments = Nothing
-            | otherwise = Just (plannedAction env (constructorActionKey key))
-    pure (name, lazyArguments arguments (returnConstructor con))
-
-suspendChild :: Action -> Field
-suspendChild build slot = build >>= suspend [] slot
-
-suspend :: [O.Stmt] -> String -> (Maybe String, O.Expr) -> Build Argument
-suspend prefix slot (name, body) = do
-    (before, action) <- case name of
-        Nothing -> pure (prefix, body)
-        Just label -> (,O.v label) <$> define prefix (O.val label [] body)
-    pure (first (before ++) (suspendArgument slot action))
+construct :: String -> [Field] -> O.Expr
+construct con = apply (O.v con)
     where
-        define [] declaration = [] <$ modify' (declaration :)
-        define stmts declaration = pure (stmts ++ [O.letS [declaration]])
+        apply f (Reused x : xs) = apply (O.app f [x]) xs
+        apply f xs = O.applicative f (map operand xs)
+        operand (Reused x) = O.ret x
+        operand (Fresh action) = action

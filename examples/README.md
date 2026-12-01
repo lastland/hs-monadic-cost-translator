@@ -248,10 +248,12 @@ totalCheck = fromPure1 totalM (5 :: Int)
 | `growM` at `5` under `NodeD (Need 5) Skip Skip` | — | `1` |
 | `sampleM` | `7` | `1` |
 
-In [`sampleM`](DatatypesM.hs), the local `let` bindings name the actions that
-build `More (End [7, 8, 9])`. Each parent calls `M.lazy` on its child action,
-so Memorist names the child thunk under that parent. `readNestedM` needs only
-the first list cell and its head; it never forces the tail `[8, 9]`.
+In [`sampleM`](DatatypesM.hs), `L.ConsT <$> M.lazy … <*> M.lazy …` builds a
+list cell by allocating its head thunk, then its tail thunk. The nested
+constructors in `More (End [7, 8, 9])` follow the same pattern: each child
+allocation stays inside its parent's `M.lazy`. Allocating a thunk does not
+evaluate it. `readNestedM` needs only the first list cell and its head; it
+never forces the tail `[8, 9]`.
 
 From the repository root, `make -C examples check-datatypes-sample` regenerates
 this example and checks the full `M.runM sampleM` result from zero and a nested

@@ -4,7 +4,7 @@ import Control.Monad (replicateM_, (>=>))
 import qualified Example as Source
 import Generated
     ( NestedT(..), PacketT(..), alternatingShortM, alternatingLongM, branchM, computedFieldM, deepM, functionalFieldM, longListM
-    , negateShortM, negateLongM, scalarShortM, scalarLongM, sampleM, scopedFieldM, shallowM, siblingArgumentsM
+    , mixedM, negateShortM, negateLongM, scalarShortM, scalarLongM, sampleM, scopedFieldM, shallowM, siblingArgumentsM
     )
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
@@ -19,6 +19,13 @@ probes =
     , snapshot "sample/full-run" (const (M.runM sampleM M.nzero))
     , snapshot "sample/full-run-from-nested-name"
         (const (M.runM sampleM (M.nnext (M.nshift (M.fromInt 17)))))
+    , snapshot "mixed/fresh-stamp-and-forwarded-contents" $ \s ->
+        M.runM (do
+            x <- costed (width s + 1) (number s)
+            PacketT stamp contents <- mixedM x
+            a <- M.force stamp
+            b <- M.force contents
+            pure (a, b, M.tname stamp, M.tname contents)) M.nzero
     , scalarSource "branch/second-cell-skips-failure" sourceSecond selected
     , snapshot "branch/selected-sibling-paths" (\s -> M.runM (selected s) M.nzero)
     , failure "branch/first-cell-demands-failure" (branchItems >=> forceHead)
