@@ -4,7 +4,7 @@ import Control.Monad (replicateM_, (>=>))
 import qualified Example as Source
 import Generated
     ( NestedT(..), PacketT(..), alternatingShortM, alternatingLongM, branchM, computedFieldM, deepM, functionalFieldM, longListM
-    , mixedM, negateShortM, negateLongM, scalarShortM, scalarLongM, sampleM, scopedFieldM, shallowM, siblingArgumentsM
+    , mixedM, negateShortM, negateLongM, scalarShortM, scalarLongM, sampleM, scopedFieldM, shallowM, siblingArgumentsM, unstampedM
     )
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
@@ -26,6 +26,13 @@ probes =
             a <- M.force stamp
             b <- M.force contents
             pure (a, b, M.tname stamp, M.tname contents)) M.nzero
+    , snapshot "missing-field/skip" $ \s -> M.runM (do
+        PacketT missing contents <- unstamped s
+        value <- M.force contents
+        pure (value, M.tname missing, M.tname contents)) M.nzero
+    , failure "missing-field/demand" $ \s -> do
+        PacketT missing _ <- unstamped s
+        M.force missing
     , scalarSource "branch/second-cell-skips-failure" sourceSecond selected
     , snapshot "branch/selected-sibling-paths" (\s -> M.runM (selected s) M.nzero)
     , failure "branch/first-cell-demands-failure" (branchItems >=> forceHead)
@@ -81,6 +88,9 @@ costed ticks x = M.lazy (replicateM_ ticks M.tick >> pure x)
 
 computed :: Sample -> M.MemoristM (M.PairT Int (M.PairT Int Int))
 computed s = costed (width s + 1) (number s) >>= computedFieldM
+
+unstamped :: Sample -> M.MemoristM (PacketT Int)
+unstamped s = costed (width s + 1) (number s) >>= unstampedM
 
 siblings :: Sample -> M.MemoristM Int
 siblings s = do

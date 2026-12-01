@@ -1,6 +1,6 @@
 module Generated
     ( NestedT(..), PacketT(..), sampleM, shallowM, deepM, longListM, branchM
-    , mixedM, computedFieldM, siblingArgumentsM, scopedFieldM, alternatingShortM, alternatingLongM, functionalFieldM
+    , mixedM, unstampedM, computedFieldM, siblingArgumentsM, scopedFieldM, alternatingShortM, alternatingLongM, functionalFieldM
     , negateShortM, negateLongM, scalarShortM, scalarLongM
     ) where
 
@@ -46,6 +46,12 @@ mixedM x = do
     M.tick
     stamp <- M.lazy (pure 7)
     pure (PacketT stamp x)
+
+unstampedM :: M.Th Int -> M.MemoristM (PacketT Int)
+unstampedM x = do
+    M.tick
+    missing <- M.lazy (pure (error "source missing record field"))
+    pure (PacketT missing x)
 
 branchM :: M.Th (M.MaybeT a) -> M.Th a -> M.MemoristM (PacketT (M.PairT Int (L.ListT a)))
 branchM option outer = do
