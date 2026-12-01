@@ -14,7 +14,11 @@ import Cost.Translate.Callable (spine)
 import Cost.Translate.Datatypes (renderType)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Conditions (underCondition)
-import Cost.Translate.Frontend.Expression.Thunks (reuseThunk, suspendArgument)
+import Cost.Translate.Frontend.Expression.Thunks
+    ( lazyThunk
+    , reuseThunk
+    , suspendArgument
+    )
 import Cost.Translate.Frontend.LocalValues (bodyTypeRenamings, usedNames)
 import Cost.Translate.Frontend.NamePlan (NamePlan (..))
 import Cost.Translate.Frontend.Resolve (resolvedConstructor)
@@ -326,6 +330,24 @@ payloadView ty thunk =
 instantiatePayload :: O.Expr
 instantiatePayload = O.lam [O.p "payload"] (O.v "payload")
 
+assemblePayload ::
+    O.Ty -> O.Expr -> [(String, Either O.Expr (O.Expr, O.Expr))] -> O.Expr
+assemblePayload ty con [] = O.app (typedOperation "pure" ty) [con]
+assemblePayload ty con ((_, Left thunk) : rest) =
+    assemblePayload ty (O.app con [thunk]) rest
+assemblePayload _ con fields =
+    -- Check the lambda against the quantified result: GHC would instantiate
+    -- a bare constructor before mapping it over its thunk operands.
+    O.applicative build actions
+    where
+        (patterns, actions, views) = unzip3 (map operand fields)
+        build = O.lam patterns (O.app con views)
+        operand (name, field) =
+            let (action, view) = case field of
+                    Left thunk -> (O.ret thunk, O.v name)
+                    Right fresh -> fresh
+             in (O.p name, action, view)
+
 emitPayload ::
     (Env -> String -> LHsExpr GhcRn -> Either String ([O.Stmt], O.Expr)) ->
     (Env -> LHsExpr GhcRn -> Either String O.Expr) ->
@@ -334,7 +356,9 @@ emitPayload ::
     Either String O.Expr
 emitPayload prepare emit env payload@(Payload _ _ _ body) = case body of
     ProducerCall worker name expression -> do
-        (statements, thunk) <- field (name, Ordinary expression)
+        (statements, thunk) <- case reuseThunk env expression of
+            Just thunk -> pure ([], thunk)
+            Nothing -> suspendArgument name <$> emit env expression
         pure (O.doE statements (O.call worker [thunk]))
     ApplicationPayload target name argument -> do
         ty <- payloadType env argument
@@ -350,26 +374,19 @@ emitPayload prepare emit env payload@(Payload _ _ _ body) = case body of
     ConstructorPayload con fields -> do
         ty <- payloadType env payload
         arguments <- mapM field fields
-        pure
-            ( O.doE
-                (concatMap fst arguments)
-                ( O.app
-                    (typedOperation "pure" ty)
-                    [O.call con (map snd arguments)]
-                )
-            )
+        pure (assemblePayload ty (O.v con) arguments)
     where
         render = emitPayload prepare emit
         field (name, Ordinary expression) = case reuseThunk env expression of
-            Just thunk -> pure ([], thunk)
-            Nothing -> suspendArgument name <$> emit env expression
+            Just thunk -> pure (name, Left thunk)
+            Nothing -> do
+                action <- emit env expression
+                pure (name, Right (lazyThunk action, O.v name))
         field (name, Generalized nested) = do
             ty <- payloadType env nested
             action <- render env nested
-            pure
-                ( [O.bind name (suspendPayload ty action)]
-                , payloadView ty (O.v name)
-                )
+            let view = payloadView ty (O.v name)
+            pure (name, Right (suspendPayload ty action, view))
 
 allocatePayload ::
     (Payload -> Either String O.Expr) ->

@@ -153,10 +153,17 @@ payloadBranch equation = case (m_pats equation, oneRhs equation) of
                 Just (_, final) <- [block action], HsIf{} <- [bareExpression final]]
         , Just ([s], final) <- block action
         , BindStmt _ binder force <- unLoc s, Just v <- patternVariable binder
-        , HsIf _ cond yes _ <- bareExpression final -> do
+        , HsIf _ cond yes _ <- bareExpression final
+        , Just [mapped, generalized] <- arguments "<*>" yes
+        , Just [build, ordinary] <- arguments "<$>" mapped
+        , HsLam{} <- bareExpression build
+        , Just ordinaryAction <- unary "M.lazy" ordinary
+        , Just absent <- unary "M.lazy" generalized -> do
             let scope = [(x, "input"), (v, "scalar")]
             match scope (Call "M.force" [Use "input"]) force
             match scope (Call ">" [Use "scalar", Number 0]) cond
+            match scope (Call "pure" [Call "+" [Use "scalar", Number 1]]) ordinaryAction
+            match scope (Call "pure" [Call "M.NothingT" []]) absent
             let sites = [() | HsApp _ f arg <- collectAst body,
                         maybe False (named "M.force") (expressionVariable f),
                         expressionVariable arg == Just x]
