@@ -7,7 +7,7 @@ module Cost.Translate.Frontend.Expression.Arguments
     , ordinaryCall
     , renderCall
     , fieldAction
-    , shortBind
+    , inlineFieldBind
     ) where
 
 import Control.Monad (guard)
@@ -92,16 +92,18 @@ fieldAction env prepare render expr = case ordinaryCall env (bare expr) of
             | otherwise = ([], prepare n arg)
 
 classify :: [O.Stmt] -> O.Expr -> FieldAction
-classify before body = case shortBind body of
+classify before body = case inlineFieldBind body of
     Just action -> FieldAction before action True
     Nothing -> FieldAction before body (blockFree body)
 
-shortBind :: O.Expr -> Maybe O.Expr
-shortBind (L loc (HsPar ext inner)) =
-    L loc . HsPar ext <$> shortBind inner
-shortBind (L loc (ExprWithTySig ext inner sig)) =
-    (\action -> L loc (ExprWithTySig ext action sig)) <$> shortBind inner
-shortBind body = do
+-- Just means the bind can stay inline in its field. Keep the original do
+-- when the bound thunk is needed but cannot be passed as the final argument.
+inlineFieldBind :: O.Expr -> Maybe O.Expr
+inlineFieldBind (L loc (HsPar ext inner)) =
+    L loc . HsPar ext <$> inlineFieldBind inner
+inlineFieldBind (L loc (ExprWithTySig ext inner sig)) =
+    (\action -> L loc (ExprWithTySig ext action sig)) <$> inlineFieldBind inner
+inlineFieldBind body = do
     HsDo _ (DoExpr Nothing) stmts <- pure (unLoc body)
     [L _ (BindStmt _ pat rhs), L _ (LastStmt _ end _ _)] <- pure (unLoc stmts)
     VarPat _ binder <- pure (unLoc pat)
