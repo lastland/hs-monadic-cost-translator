@@ -21,7 +21,6 @@ import Cost.Translate.Frontend.Expression.ConstructorSites
 import Cost.Translate.Frontend.Expression.Thunks
 import Cost.Translate.Frontend.Expression.Values (returningScalarIn)
 import Cost.Translate.Frontend.Resolve (constructorResolver, functionResolver)
-import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (Destination (Returning))
 import Data.Bifunctor (first)
