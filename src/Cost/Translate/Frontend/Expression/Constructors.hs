@@ -49,9 +49,7 @@ prepareThunk env render slot expr = do
 input :: Render -> Env -> PrepareIn Build
 input render env slot expr
     | Just thunk <- reuseThunk env expr = pure ([], thunk)
-    | Just build <- wrapped env (callOrNode env render) expr =
-        suspendArgument slot <$> build
-    | otherwise = suspendArgument slot <$> lift (render env expr)
+    | otherwise = suspendArgument slot <$> subAction env render expr
 
 isolated :: Render -> Env -> PrepareIn Build
 isolated render env slot expr = lift (prepareThunk env render slot expr)
