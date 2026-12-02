@@ -1,7 +1,7 @@
 module Generated
     ( NestedT(..), PacketT(..), sampleM, shallowM, deepM, longListM, branchM
     , mixedM, unstampedM, computedFieldM, siblingArgumentsM, scopedFieldM, alternatingShortM, alternatingLongM, functionalFieldM
-    , negateShortM, negateLongM, queueFieldM, scalarShortM, scalarLongM
+    , negateShortM, negateLongM, queueFieldM, scalarShortM, scalarLongM, selectorFieldM
     ) where
 
 import qualified Memorist.Data.List as L
@@ -46,6 +46,15 @@ mixedM x = do
     M.tick
     stamp <- M.lazy (pure 7)
     pure (PacketT stamp x)
+
+selectorFieldM :: M.Th Int -> M.MemoristM (M.MaybeT Int)
+selectorFieldM x = do
+    M.tick
+    M.JustT <$> M.lazy (do
+        packet <- M.lazy (pure (PacketT x x))
+        M.tick
+        PacketT stamp _ <- M.force packet
+        M.force stamp)
 
 unstampedM :: M.Th Int -> M.MemoristM (PacketT Int)
 unstampedM x = do

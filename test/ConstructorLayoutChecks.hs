@@ -35,6 +35,13 @@ checkConstructorLayout select = do
     when (isJust doubled) (fail "accepted a single force for two distinct operands")
     check "computedFieldM" computedFields
     check "queueFieldM" queueField
+    check "selectorFieldM" $ \binding -> do
+        [x] <- traverse patternVariable (m_pats binding)
+        body <- oneRhs binding
+        Flow [] [L _ (BodyStmt _ tick _ _)] end <- pure (flow body)
+        [] <- arguments "M.tick" tick
+        action <- child "M.JustT" end
+        shortCall "stampM" "PacketT" [x, x] action
     check "siblingArgumentsM" siblingArguments
     check "mixedM" $ \binding -> do
         [x] <- traverse patternVariable (m_pats binding)
@@ -138,10 +145,14 @@ queueField binding = do
     ([first], [second]) <- applicativeFields "M.PairT" pair
     guard (expressionVariable first == Just x)
     action <- unary "M.lazy" second
+    shortCall "checkM" "BatchedT" [front, rear] action
+
+shortCall :: String -> String -> [RdrName] -> Expr -> Maybe ()
+shortCall target constructor expected action = do
     [allocate, call] <- arguments ">>=" action
-    [] <- arguments "checkM" call
-    fields <- unary "M.lazy" allocate >>= unary "pure" >>= arguments "BatchedT"
-    guard (traverse expressionVariable fields == Just [front, rear])
+    [] <- arguments target call
+    fields <- unary "M.lazy" allocate >>= unary "pure" >>= arguments constructor
+    guard (traverse expressionVariable fields == Just expected)
 
 -- The second operand allocates its closed tag before suspending taggedM.
 -- The doubled argument must instead be allocated by that suspended call.

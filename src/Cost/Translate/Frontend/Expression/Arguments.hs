@@ -80,10 +80,8 @@ fieldAction env prepare render expr = case ordinaryCall env (bare expr) of
     Just (Call args invoke True) -> do
         let plans = map (uncurry plan) args
         inside <- traverse snd plans
-        pure (callField (concatMap fst plans) inside invoke)
-    _ -> do
-        body <- render expr
-        pure (FieldAction [] body (blockFree body))
+        pure (classify (concatMap fst plans) (lazyArguments inside invoke))
+    _ -> classify [] <$> render expr
     where
         plan n arg
             | isNothing (reuseThunk env arg)
@@ -92,32 +90,27 @@ fieldAction env prepare render expr = case ordinaryCall env (bare expr) of
                  in (bind, pure ([], ref))
             | otherwise = ([], prepare n arg)
 
-callField :: [O.Stmt] -> [Argument] -> ([O.Expr] -> O.Expr) -> FieldAction
-callField before args invoke =
-    case span (null . fst) args of
-        (prefix, arg : rest)
-            | Just allocation <- singleAllocation arg
-            , all (null . fst) rest ->
-                let action
-                        | null rest =
-                            O.op ">>=" allocation (invoke (map snd prefix))
-                        | otherwise = body
-                 in FieldAction before action True
-        _ -> FieldAction before body (blockFree body)
-    where
-        body = lazyArguments args invoke
+classify :: [O.Stmt] -> O.Expr -> FieldAction
+classify before body = case shortBind body of
+    Just action -> FieldAction before action True
+    Nothing -> FieldAction before body (blockFree body)
 
-singleAllocation :: Argument -> Maybe O.Expr
-singleAllocation ([L _ (BindStmt _ pat rhs)], ref)
-    | VarPat _ binder <- unLoc pat
-    , HsVar _ use <- unLoc ref
-    , unLoc use == unLoc binder
-    , HsApp _ f arg <- unLoc rhs
-    , HsVar _ n <- unLoc f
-    , unLoc n == O.rdr varName "M.lazy"
-    , blockFree arg && unLoc n `notElem` collect arg =
-        Just rhs
-singleAllocation _ = Nothing
+shortBind :: O.Expr -> Maybe O.Expr
+shortBind body = do
+    HsDo _ (DoExpr Nothing) stmts <- pure (unLoc body)
+    [L _ (BindStmt _ pat rhs), L _ (LastStmt _ end _ _)] <- pure (unLoc stmts)
+    VarPat _ binder <- pure (unLoc pat)
+    HsApp _ f arg <- pure (unLoc rhs)
+    HsVar _ n <- pure (unLoc f)
+    guard (unLoc n == O.rdr varName "M.lazy" && blockFree arg && blockFree end)
+    guard (unLoc n `notElem` collect arg)
+    HsApp _ fn lastArg <- pure (unLoc end)
+    case unLoc lastArg of
+        HsVar _ use
+            | unLoc use == unLoc binder
+            , unLoc binder `notElem` collect fn ->
+                pure (O.op ">>=" rhs fn)
+        _ -> body <$ guard (unLoc binder `elem` collect end)
 
 bare :: LHsExpr GhcRn -> LHsExpr GhcRn
 bare expr = case unLoc expr of

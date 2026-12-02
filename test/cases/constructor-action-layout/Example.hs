@@ -20,6 +20,9 @@ data Packet a = Packet { stamp :: Int, contents :: a }
 mixed :: Int -> Packet Int
 mixed x = Packet { contents = x, stamp = 7 }
 
+selectorField :: Int -> Maybe Int
+selectorField x = Just (stamp (Packet x x))
+
 unstamped :: Int -> Packet Int
 unstamped x = Packet { contents = x }
 

@@ -4,7 +4,8 @@ import Control.Monad (replicateM_, (>=>))
 import qualified Example as Source
 import Generated
     ( NestedT(..), PacketT(..), alternatingShortM, alternatingLongM, branchM, computedFieldM, deepM, functionalFieldM, longListM
-    , mixedM, negateShortM, negateLongM, queueFieldM, scalarShortM, scalarLongM, sampleM, scopedFieldM, shallowM, siblingArgumentsM, unstampedM
+    , mixedM, negateShortM, negateLongM, queueFieldM, scalarShortM, scalarLongM, sampleM, scopedFieldM
+    , selectorFieldM, shallowM, siblingArgumentsM, unstampedM
     )
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
@@ -41,6 +42,11 @@ probes =
     , snapshot "computed-field/tag-and-sum-paths" (\s -> M.runM (computed s) M.nzero)
     , snapshot "queue-field/first-only" (\s -> M.runM (queueResult True s) M.nzero)
     , snapshot "queue-field/checked-rear" (\s -> M.runM (queueResult False s) M.nzero)
+    , snapshot "selector-field/full-run" $ \s -> M.runM (do
+        optionValue <- costed (width s + 1) (number s) >>= selectorFieldM
+        case optionValue of
+            M.JustT field -> if leftDemand s then Just <$> M.force field else pure Nothing
+            M.NothingT -> error "expected selector field") M.nzero
     , scalarSource "sibling-arguments/both-heads"
         (\s -> Source.siblingArguments (number s) (other s)) siblings
     , snapshot "sibling-arguments/first-tail-only" (\s -> M.runM (siblings s) M.nzero)
