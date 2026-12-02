@@ -37,7 +37,6 @@ extra-source-files:
     fourmolu.yaml
     docs/source-policy.md
     docs/runtime.md
-    examples/VALIDATION.md
     scripts/stack-compiler.yaml
     scripts/*.sh
     scripts/*.py
