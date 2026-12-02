@@ -5,7 +5,7 @@ import Control.Monad (replicateM)
 import qualified Example as Source
 import qualified Generated as G
 import qualified Memorist.Memorist as M
-import ReferenceSupport (Sample(..), Probe, scalarSource, snapshot)
+import ReferenceSupport (Sample(..), Probe, failure, scalarSource, snapshot)
 
 type Views = M.PairT (G.PacketT Int) (G.PacketT Bool)
 
@@ -135,6 +135,8 @@ probes =
         (a,b) <- generic input count >>= names
         (c,d) <- generic input count >>= names
         pure (a == b && c == d && distinct a && distinct c && all (`notElem` c) a)
+    , failure "applied-field/packet-root-demands-flag" $ \s ->
+        fieldCall (error "field flag") (number s) >>= roots
     ] ++
     [ scalarSource ("applied-field/" ++ show flag ++ "/" ++ show demand) (const expected) $ \s -> do
         result <- fieldCall flag (number s)

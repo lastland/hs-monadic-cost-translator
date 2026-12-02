@@ -50,7 +50,8 @@ fieldViewsM flag fixed = do
     root <- M.lazy $ do
         simple <- M.force flag
         let keepNothing = M.lazy (pure M.NothingT) >>= keepM
-        optional <- M.lazy $
-            if simple then keepNothing else M.lazy keepNothing >>= keepM
+        optional <- if simple
+            then M.lazy keepNothing
+            else M.lazy (M.lazy keepNothing >>= keepM)
         pure (PacketT fixed optional)
     pure (M.PairT (packetView root) (packetView root))
