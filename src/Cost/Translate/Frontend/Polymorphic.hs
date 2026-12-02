@@ -386,7 +386,7 @@ emitPayload prepare emit env payload@(Payload _ _ _ body) = case body of
             ty <- payloadType env nested
             action <- render env nested
             let view = payloadView ty (O.v name)
-            pure (Allocate name (suspendPayload ty action) view)
+            pure (Allocate name (suspendPayload ty (compact action)) view)
 
 allocatePayload ::
     (Payload -> Either String O.Expr) ->

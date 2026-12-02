@@ -106,9 +106,9 @@ inlineFieldBind body = do
     [L _ (BindStmt _ pat rhs), L _ (LastStmt _ end _ _)] <- pure (unLoc stmts)
     VarPat _ binder <- pure (unLoc pat)
     HsApp _ f arg <- pure (unLoc rhs)
-    HsVar _ n <- pure (unLoc f)
-    guard (unLoc n == O.rdr varName "M.lazy" && blockFree arg && blockFree end)
-    guard (unLoc n `notElem` collect arg)
+    let lazy = O.rdr varName "M.lazy"
+    guard (headName f == Just lazy && blockFree arg && blockFree end)
+    guard (lazy `notElem` collect arg)
     HsApp _ fn lastArg <- pure (unLoc end)
     case unLoc lastArg of
         HsVar _ use
@@ -116,6 +116,11 @@ inlineFieldBind body = do
             , unLoc binder `notElem` collect fn ->
                 pure (O.op ">>=" rhs fn)
         _ -> body <$ guard (unLoc binder `elem` collect end)
+    where
+        headName e = case unLoc e of
+            HsVar _ n -> Just (unLoc n)
+            HsAppType _ fn _ -> headName fn
+            _ -> Nothing
 
 bare :: LHsExpr GhcRn -> LHsExpr GhcRn
 bare expr = case unLoc expr of

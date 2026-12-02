@@ -129,6 +129,19 @@ probes =
         (a,b) <- generic input count >>= names
         (c,d) <- generic input count >>= names
         pure (a == b && c == d && distinct a && distinct c && all (`notElem` c) a)
+    ] ++
+    [ scalarSource ("applied-field/" ++ show flag ++ "/" ++ show demand) (const expected) $ \s -> do
+        test <- M.lazy (M.tick >> pure flag)
+        count <- M.lazy (M.tick >> pure (number s))
+        result <- G.fieldViewsM test count
+        if demand then optionals result else roots result
+    | flag <- [False, True], demand <- [False, True]
+    , let (a,b) = Source.fieldViews flag 0
+          observe :: Source.Packet a -> Int
+          observe (Source.Packet _ optional)
+              | demand = case optional of Nothing -> 0; Just _ -> 1
+              | otherwise = 1
+          expected = observe a + observe b
     ]
 
 distinct :: Eq a => [a] -> Bool

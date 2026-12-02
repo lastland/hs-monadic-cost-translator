@@ -1,4 +1,4 @@
-module ConstructorLayoutChecks (checkConstructorLayout) where
+module ConstructorLayoutChecks (checkConstructorLayout, checkAppliedField) where
 
 import Control.Monad (forM_, guard, unless, when)
 import Data.Data (Data, cast, gmapQ)
@@ -241,6 +241,44 @@ typePath (L _ (HsAppTy _ f x)) = do
     (con :) <$> typePath x
 typePath (L _ (HsTyVar _ _ n)) = Just [unLoc n]
 typePath _ = Nothing
+
+-- Follow the root suspension into the chosen Packet field. Both branches
+-- retain their typed allocations; only the single simple argument uses >>=.
+checkAppliedField :: Binding -> IO ()
+checkAppliedField binding = unless (isJust witness) $
+    fail "fieldViewsM: expected a compact typed keep of Nothing and a nested do inside the larger field"
+  where
+    witness = do
+        body <- oneRhs binding
+        (yes, no) <- unique [(y, n) | HsApp _ lazy action <- collectAst body,
+            typed "M.lazy" lazy, HsIf _ _ y n <- [bareExpression (result (flow action))]]
+        simple <- field yes
+        [allocation, keep] <- arguments ">>=" simple
+        guard (typed "keepM" keep)
+        absent <- suspend allocation
+        [] <- unary "pure" absent >>= arguments "M.NothingT"
+        complex <- field no
+        nested <- dependent complex
+        absent' <- dependent nested
+        [] <- unary "pure" absent' >>= arguments "M.NothingT"
+        pure ()
+    field branch = do
+        [_, operand] <- arguments "<$>" branch
+        suspend operand
+    suspend expression = do
+        let (fn, args) = application expression
+        guard (typed "M.lazy" fn)
+        [action] <- pure args
+        pure action
+    dependent action = do
+        Flow [] [L _ (BindStmt _ pat rhs)] end <- pure (flow action)
+        let (fn, args) = application end
+        [use] <- pure args
+        binder <- patternVariable pat
+        guard (typed "keepM" fn && expressionVariable use == Just binder)
+        suspend rhs
+    typed target fn = maybe False (named target) (expressionVariable fn) &&
+        not (null [() | HsForAllTy{} <- collectAst fn :: [HsType GhcPs]])
 
 -- At this call site the expression forall b is instantiated at Int; its
 -- translated signature still marks exactly which operand owns the list action.

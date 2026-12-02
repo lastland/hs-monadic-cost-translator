@@ -1,4 +1,4 @@
-module Generated (PacketT(..), keepM, workM, viewsM) where
+module Generated (PacketT(..), keepM, workM, viewsM, fieldViewsM) where
 
 import Data.Void (Void, absurd)
 import qualified Memorist.Memorist as M
@@ -42,4 +42,15 @@ viewsM _ count = do
             optional <- M.lazy (pure M.NothingT)
             pure (PacketT fixed optional)
         keepM argument
+    pure (M.PairT (packetView root) (packetView root))
+
+fieldViewsM :: M.Th Bool -> M.Th Int -> M.MemoristM (M.PairT (PacketT Int) (PacketT Bool))
+fieldViewsM flag fixed = do
+    M.tick
+    root <- M.lazy $ do
+        simple <- M.force flag
+        optional <- M.lazy $ do
+            M.tick
+            if simple then pure M.NothingT else M.tick >> pure M.NothingT
+        pure (PacketT fixed optional)
     pure (M.PairT (packetView root) (packetView root))
