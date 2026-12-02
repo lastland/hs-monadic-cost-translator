@@ -23,6 +23,9 @@ mixed x = Packet { contents = x, stamp = 7 }
 selectorField :: Int -> Maybe Int
 selectorField x = Just (stamp (Packet x x))
 
+signedSelectorField :: Int -> Maybe Int
+signedSelectorField x = Just (stamp (Packet x x) :: Int)
+
 unstamped :: Int -> Packet Int
 unstamped x = Packet { contents = x }
 

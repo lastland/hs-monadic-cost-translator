@@ -305,6 +305,10 @@ payloadProbes =
         M.PairT a _ <- call2 payloadWorkM (priced 2 1) (bad "field operand")
         PacketT _ optional <- M.force a
         fromEnum . isJustT <$> M.force optional
+    , scalarSource "payload-call/both-views-pay-for-work-once"
+        (\s -> source (Source.payloadCall (1 + abs (number s)))) $ \s -> do
+        M.PairT a b <- M.lazy (priced 2 (1 + abs (number s))) >>= payloadCallM
+        (+) <$> observe a <*> observe b
     , failure "payload/entered-branch-demands-field" $ \_ -> do
         M.PairT _ b <- call2 payloadWorkM (pure 1) (bad "field operand")
         observe b

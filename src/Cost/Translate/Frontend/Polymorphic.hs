@@ -13,11 +13,11 @@ import Control.Monad (guard, zipWithM)
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Datatypes (renderType)
 import Cost.Translate.Frontend.Environment
+import Cost.Translate.Frontend.Expression.Arguments (shortBind)
 import Cost.Translate.Frontend.Expression.Conditions (underCondition)
 import Cost.Translate.Frontend.Expression.Thunks
     ( lazyThunk
     , reuseThunk
-    , suspendArgument
     )
 import Cost.Translate.Frontend.LocalValues (bodyTypeRenamings, usedNames)
 import Cost.Translate.Frontend.NamePlan (NamePlan (..))
@@ -34,6 +34,7 @@ import Cost.Translate.Sharing (nativeSharing, renameAllocation, sharingType)
 import Cost.Translate.Sharing.Schema (planNativeSchemas)
 import Cost.Translate.Sharing.Structural (phantomBranches)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import GHC
 import GHC.Core.DataCon (dataConInstOrigArgTys)
@@ -352,10 +353,11 @@ emitPayload ::
     Either String O.Expr
 emitPayload prepare emit env payload@(Payload _ _ _ body) = case body of
     ProducerCall worker name expression -> do
-        (statements, thunk) <- case reuseThunk env expression of
-            Just thunk -> pure ([], thunk)
-            Nothing -> suspendArgument name <$> emit env expression
-        pure (O.doE statements (O.call worker [thunk]))
+        operand <- ordinary id name expression
+        pure $ case operand of
+            Reuse _ thunk -> O.call worker [thunk]
+            Allocate slot action view ->
+                O.doE [O.bind slot action] (O.call worker [view])
     ApplicationPayload target name argument -> do
         ty <- payloadType env argument
         action <- render env argument
@@ -373,11 +375,13 @@ emitPayload prepare emit env payload@(Payload _ _ _ body) = case body of
         pure (assemblePayload ty (O.v con) arguments)
     where
         render = emitPayload prepare emit
-        field (name, Ordinary expression) = case reuseThunk env expression of
+        ordinary transform name expression = case reuseThunk env expression of
             Just thunk -> pure (Reuse name thunk)
             Nothing -> do
                 action <- emit env expression
-                pure (Allocate name (lazyThunk action) (O.v name))
+                pure (Allocate name (lazyThunk (transform action)) (O.v name))
+        compact action = fromMaybe action (shortBind action)
+        field (name, Ordinary expression) = ordinary compact name expression
         field (name, Generalized nested) = do
             ty <- payloadType env nested
             action <- render env nested

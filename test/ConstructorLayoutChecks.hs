@@ -35,13 +35,8 @@ checkConstructorLayout select = do
     when (isJust doubled) (fail "accepted a single force for two distinct operands")
     check "computedFieldM" computedFields
     check "queueFieldM" queueField
-    check "selectorFieldM" $ \binding -> do
-        [x] <- traverse patternVariable (m_pats binding)
-        body <- oneRhs binding
-        Flow [] [L _ (BodyStmt _ tick _ _)] end <- pure (flow body)
-        [] <- arguments "M.tick" tick
-        action <- child "M.JustT" end
-        shortCall "stampM" "PacketT" [x, x] action
+    check "selectorFieldM" (selectorField pure)
+    check "signedSelectorFieldM" (selectorField signedInt)
     check "siblingArgumentsM" siblingArguments
     check "mixedM" $ \binding -> do
         [x] <- traverse patternVariable (m_pats binding)
@@ -74,6 +69,21 @@ checkConstructorLayout select = do
             fail (name ++ ": constructor layout depth (blocks, helpers) " ++ show actual ++
                 " exceeds " ++ show bound)
     bounded short longer = depths short >>= \bound -> mapM_ (`maxDepth` bound) longer
+
+selectorField :: (Expr -> Maybe Expr) -> Binding -> Maybe ()
+selectorField subject binding = do
+    [x] <- traverse patternVariable (m_pats binding)
+    body <- oneRhs binding
+    Flow [] [L _ (BodyStmt _ tick _ _)] end <- pure (flow body)
+    [] <- arguments "M.tick" tick
+    child "M.JustT" end >>= subject >>= shortCall "stampM" "PacketT" [x, x]
+
+signedInt :: Expr -> Maybe Expr
+signedInt action = do
+    (inner, sig) <- signed action
+    [monadTy, resultTy] <- typePath (sig_body sig)
+    guard (named "M.MemoristM" monadTy && named "Int" resultTy)
+    pure inner
 
 inlineInteger :: Expr -> Maybe Integer
 inlineInteger action = do

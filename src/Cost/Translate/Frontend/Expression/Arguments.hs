@@ -7,6 +7,7 @@ module Cost.Translate.Frontend.Expression.Arguments
     , ordinaryCall
     , renderCall
     , fieldAction
+    , shortBind
     ) where
 
 import Control.Monad (guard)
@@ -96,6 +97,10 @@ classify before body = case shortBind body of
     Nothing -> FieldAction before body (blockFree body)
 
 shortBind :: O.Expr -> Maybe O.Expr
+shortBind (L loc (HsPar ext inner)) =
+    L loc . HsPar ext <$> shortBind inner
+shortBind (L loc (ExprWithTySig ext inner sig)) =
+    (\action -> L loc (ExprWithTySig ext action sig)) <$> shortBind inner
 shortBind body = do
     HsDo _ (DoExpr Nothing) stmts <- pure (unLoc body)
     [L _ (BindStmt _ pat rhs), L _ (LastStmt _ end _ _)] <- pure (unLoc stmts)

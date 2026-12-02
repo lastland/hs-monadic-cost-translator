@@ -159,6 +159,12 @@ payload x =
         p = if x > 0 then Packet (x + 1) Nothing else Packet 0 Nothing
     in (p, p)
 
+payloadCall :: Int -> (Packet Bool, Packet Int)
+payloadCall x =
+    let p :: Packet a
+        p = if x > 0 then Packet (work (x + 1)) Nothing else Packet 0 Nothing
+    in (p, p)
+
 payloadWork :: Int -> Int -> (Packet Bool, Packet Int)
 payloadWork x y =
     let p :: Packet a
