@@ -96,8 +96,6 @@ classify before body = case inlineFieldBind body of
     Just action -> FieldAction before action True
     Nothing -> FieldAction before body (blockFree body)
 
--- Just means the bind can stay inline in its field. Keep the original do
--- when the bound thunk is needed but cannot be passed as the final argument.
 inlineFieldBind :: O.Expr -> Maybe O.Expr
 inlineFieldBind (L loc (HsPar ext inner)) =
     L loc . HsPar ext <$> inlineFieldBind inner

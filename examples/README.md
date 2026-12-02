@@ -232,6 +232,10 @@ Its second field suspends the call to `checkM`, including the allocation of
 that call's queue argument. Reading just the element therefore does not
 allocate the argument or inspect the remaining queue.
 
+Here the allocation feeds only the final argument, so the field can use
+`>>= checkM`. A short binding can also stay inside the field when the call
+uses the thunk elsewhere; in that case the translator keeps the named `do` binding.
+
 ### `Datatypes.hs`
 
 `Datatypes.hs` defines `Tree`, the non-regular datatype `Nested`, and the infinite
