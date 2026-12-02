@@ -7,7 +7,7 @@ module Cost.Translate.Frontend.Expression.Arguments
     , ordinaryCall
     , renderCall
     , fieldAction
-    , inlineableFieldAction
+    , matchInlineableShortBind
     ) where
 
 import Control.Monad (guard)
@@ -92,17 +92,17 @@ fieldAction env prepare render expr = case ordinaryCall env (bare expr) of
             | otherwise = ([], prepare n arg)
 
 classify :: [O.Stmt] -> O.Expr -> FieldAction
-classify before body = case inlineableFieldAction body of
+classify before body = case matchInlineableShortBind body of
     Just action -> FieldAction before action True
     Nothing -> FieldAction before body (blockFree body)
 
-inlineableFieldAction :: O.Expr -> Maybe O.Expr
-inlineableFieldAction (L loc (HsPar ext inner)) =
-    L loc . HsPar ext <$> inlineableFieldAction inner
-inlineableFieldAction (L loc (ExprWithTySig ext inner sig)) =
+matchInlineableShortBind :: O.Expr -> Maybe O.Expr
+matchInlineableShortBind (L loc (HsPar ext inner)) =
+    L loc . HsPar ext <$> matchInlineableShortBind inner
+matchInlineableShortBind (L loc (ExprWithTySig ext inner sig)) =
     (\action -> L loc (ExprWithTySig ext action sig))
-        <$> inlineableFieldAction inner
-inlineableFieldAction body = do
+        <$> matchInlineableShortBind inner
+matchInlineableShortBind body = do
     HsDo _ (DoExpr Nothing) stmts <- pure (unLoc body)
     [L _ (BindStmt _ pat rhs), L _ (LastStmt _ end _ _)] <- pure (unLoc stmts)
     VarPat _ binder <- pure (unLoc pat)
