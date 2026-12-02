@@ -89,6 +89,13 @@ Use `do` when later computations depend on earlier results. Bindings for source
 sharing and complex computed actions remain useful; a constructor wrapper alone
 does not justify a `buildN` helper.
 
+Inline short computed field actions that only suspend a simple argument and
+pass it to a function. In `BatchedLazyM.dequeueM`, the pair's second field
+should contain the allocation of `BatchedT front rear` followed by `checkM`,
+without a local `compute0` binding. Keep both steps inside that field's
+`M.lazy`: allocating the argument alongside the outer pair would advance the
+caller even when the pair is never forced.
+
 The maintained `examples/DatatypesM.hs` example should have the following shape,
 with generated names and formatting allowed to differ:
 

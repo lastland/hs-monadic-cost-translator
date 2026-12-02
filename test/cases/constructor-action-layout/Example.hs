@@ -40,6 +40,14 @@ tagged tag value = (tag, value)
 computedField :: Num a => a -> (a, (Int, a))
 computedField x = (x + 1, tagged 7 (x + x))
 
+data Batched = Batched Int Int
+
+check :: Batched -> Int
+check (Batched _ rear) = rear
+
+queueField :: Int -> Int -> Int -> Maybe (Int, Int)
+queueField x front rear = Just (x, check (Batched front rear))
+
 readSiblings :: [Int] -> [Int] -> Int
 readSiblings [x] (y : _) = x - y
 

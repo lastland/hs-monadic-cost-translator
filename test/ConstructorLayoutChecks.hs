@@ -28,7 +28,13 @@ checkConstructorLayout select = do
         specimen <- controls name
         unless (isJust (reusedTree 1 1 specimen) == expected) $
             fail ("constructor layout control: " ++ name)
+    single <- controls "singleForce"
+    let doubled = do
+            [x] <- traverse patternVariable (m_pats single)
+            oneRhs single >>= doubledInput x
+    when (isJust doubled) (fail "accepted a single force for two distinct operands")
     check "computedFieldM" computedFields
+    check "queueFieldM" queueField
     check "siblingArgumentsM" siblingArguments
     check "mixedM" $ \binding -> do
         [x] <- traverse patternVariable (m_pats binding)
@@ -45,20 +51,22 @@ checkConstructorLayout select = do
         fail "branchM: unexpected constructor helper in a record branch"
     select "scopedFieldM" >>= checkQuantifiedScope
     select "functionalFieldM" >>= checkFunctionalScope
-    bounded "alternatingShortM" ["alternatingLongM"]
+    -- The two-layer call fits inline. Deeper calls may name a computed
+    -- action, but their helpers must remain siblings rather than a tower.
+    maxDepth "alternatingShortM" (2, 0)
+    maxDepth "alternatingLongM" (3, 1)
     bounded "negateShortM" ["negateLongM"]
     bounded "scalarShortM" ["scalarLongM"]
   where
-    bounded short longer = do
-        let depths name = do
-                body <- m_grhss <$> select name
-                pure (blockDepth body, nestedDefinitions body)
-        reference@(blocks, defs) <- depths short
-        forM_ longer $ \name -> do
-            actual@(blocks', defs') <- depths name
-            when (blocks' > blocks || defs' > defs) $
-                fail ("constructor layout depth (blocks, helpers): " ++ short ++ " " ++ show reference ++
-                    ", " ++ name ++ " " ++ show actual)
+    depths name = do
+        body <- m_grhss <$> select name
+        pure (blockDepth body, nestedDefinitions body)
+    maxDepth name bound@(blocks, defs) = do
+        actual@(blocks', defs') <- depths name
+        when (blocks' > blocks || defs' > defs) $
+            fail (name ++ ": constructor layout depth (blocks, helpers) " ++ show actual ++
+                " exceeds " ++ show bound)
+    bounded short longer = depths short >>= \bound -> mapM_ (`maxDepth` bound) longer
 
 inlineInteger :: Expr -> Maybe Integer
 inlineInteger action = do
@@ -120,6 +128,22 @@ siblingArguments binding = do
     forM_ [(x, a), (y, b)] $ \(param, slot) ->
         boundArgument "M.lazy" body slot >>= reusedSpine param 1
 
+-- Follow Just -> pair -> suspended second field. A named action here, or
+-- allocating the Batched argument before this M.lazy, breaks the witness.
+queueField :: Binding -> Maybe ()
+queueField binding = do
+    [x, front, rear] <- traverse patternVariable (m_pats binding)
+    body <- oneRhs binding
+    pair <- child "M.JustT" (result (flow body))
+    ([first], [second]) <- applicativeFields "M.PairT" pair
+    guard (expressionVariable first == Just x)
+    action <- unary "M.lazy" second
+    Flow [] [L _ (BindStmt _ pat allocate)] call <- pure (flow action)
+    slot <- patternVariable pat
+    guard ((unary "checkM" call >>= expressionVariable) == Just slot)
+    fields <- unary "M.lazy" allocate >>= unary "pure" >>= arguments "BatchedT"
+    guard (traverse expressionVariable fields == Just [front, rear])
+
 -- The second operand allocates its closed tag before suspending taggedM.
 -- The doubled argument must instead be allocated by that suspended call.
 computedFields :: Binding -> Maybe ()
@@ -135,11 +159,19 @@ computedFields binding = do
     action <- unary "M.lazy" (result (flow right)) >>= localValue right
     [tag, sumSlot] <- arguments "taggedM" (result (flow action))
     guard ((boundArgument "M.lazy" right tag >>= inlineInteger) == Just 7)
-    summed <- boundArgument "M.lazy" action sumSlot
-    expression <- unary "pure" (result (flow summed))
-    [a, b] <- arguments "+" expression
-    forM_ [a, b] $ \slot ->
-        guard ((boundArgument "M.force" summed slot >>= expressionVariable) == Just x)
+    boundArgument "M.lazy" action sumSlot >>= doubledInput x
+
+doubledInput :: RdrName -> Expr -> Maybe ()
+doubledInput x summed = do
+    Flow [] [left, right] end <- pure (flow summed)
+    let forced stmt = do
+            BindStmt _ pat rhs <- pure (unLoc stmt)
+            guard ((unary "M.force" rhs >>= expressionVariable) == Just x)
+            patternVariable pat
+    a <- forced left
+    b <- forced right
+    operands <- unary "pure" end >>= arguments "+"
+    guard (a /= b && traverse expressionVariable operands == Just [a, b])
 
 -- Follow the return path without descending into unrelated sibling RHSs.
 data Flow = Flow { groups :: [HsValBinds GhcPs], statements :: [ExprLStmt GhcPs], result :: Expr }

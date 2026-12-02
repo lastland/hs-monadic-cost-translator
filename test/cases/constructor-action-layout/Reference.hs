@@ -1,7 +1,7 @@
 module Generated
     ( NestedT(..), PacketT(..), sampleM, shallowM, deepM, longListM, branchM
     , mixedM, unstampedM, computedFieldM, siblingArgumentsM, scopedFieldM, alternatingShortM, alternatingLongM, functionalFieldM
-    , negateShortM, negateLongM, scalarShortM, scalarLongM
+    , negateShortM, negateLongM, queueFieldM, scalarShortM, scalarLongM
     ) where
 
 import qualified Memorist.Data.List as L
@@ -89,6 +89,16 @@ computedFieldM x = do
         M.tick
         pure (M.PairT tag doubled)
     pure (M.PairT incremented labelled)
+
+queueFieldM :: M.Th Int -> M.Th Int -> M.Th Int -> M.MemoristM (M.MaybeT (M.PairT Int Int))
+queueFieldM x front rear = do
+    M.tick
+    M.JustT <$> M.lazy (M.PairT x <$> M.lazy checked)
+  where
+    checked = do
+        batch <- M.lazy (pure (front, rear))
+        M.tick -- check
+        M.force batch >>= M.force . snd
 
 siblingArgumentsM :: M.Th Int -> M.Th Int -> M.MemoristM Int
 siblingArgumentsM x y = do

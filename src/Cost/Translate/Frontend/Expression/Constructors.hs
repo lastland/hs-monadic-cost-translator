@@ -114,7 +114,7 @@ node env render expr = case constructorSite (constructorResolver env) expr of
             | Just build <- wrapped env (node env render) field =
                 Fresh . lazyThunk <$> build
             | otherwise = do
-                FieldAction {prerequisites, actionBody} <-
+                FieldAction {prerequisites, actionBody, inlineAction} <-
                     fieldAction
                         env
                         (input render env)
@@ -125,7 +125,7 @@ node env render expr = case constructorSite (constructorResolver env) expr of
                     allocate = lazyThunk (O.v name)
                 Fresh <$> case prerequisites of
                     _
-                        | not (compound actionBody) ->
+                        | inlineAction ->
                             pure (O.doE prerequisites (lazyThunk actionBody))
                     [] -> allocate <$ modify' (definition :)
                     before ->
@@ -146,16 +146,6 @@ signedAction env expr sig action =
         _ -> action
     where
         annotated = unLoc (hswc_body sig)
-
-compound :: O.Expr -> Bool
-compound e = any block (collect e :: [HsExpr GhcPs])
-    where
-        block HsDo {} = True
-        block HsLet {} = True
-        block HsIf {} = True
-        block HsCase {} = True
-        block HsLam {} = True
-        block _ = False
 
 construct :: String -> [Field] -> O.Expr
 construct con = apply (O.v con)

@@ -4,7 +4,7 @@ import Control.Monad (replicateM_, (>=>))
 import qualified Example as Source
 import Generated
     ( NestedT(..), PacketT(..), alternatingShortM, alternatingLongM, branchM, computedFieldM, deepM, functionalFieldM, longListM
-    , mixedM, negateShortM, negateLongM, scalarShortM, scalarLongM, sampleM, scopedFieldM, shallowM, siblingArgumentsM, unstampedM
+    , mixedM, negateShortM, negateLongM, queueFieldM, scalarShortM, scalarLongM, sampleM, scopedFieldM, shallowM, siblingArgumentsM, unstampedM
     )
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
@@ -39,6 +39,8 @@ probes =
     , demanded "computed-field/shared-input-cost" (\_ p -> M.abstract p :: (Int, (Int, Int)))
         (const M.fullDemand) computed
     , snapshot "computed-field/tag-and-sum-paths" (\s -> M.runM (computed s) M.nzero)
+    , snapshot "queue-field/first-only" (\s -> M.runM (queueResult True s) M.nzero)
+    , snapshot "queue-field/checked-rear" (\s -> M.runM (queueResult False s) M.nzero)
     , scalarSource "sibling-arguments/both-heads"
         (\s -> Source.siblingArguments (number s) (other s)) siblings
     , snapshot "sibling-arguments/first-tail-only" (\s -> M.runM (siblings s) M.nzero)
@@ -88,6 +90,18 @@ costed ticks x = M.lazy (replicateM_ ticks M.tick >> pure x)
 
 computed :: Sample -> M.MemoristM (M.PairT Int (M.PairT Int Int))
 computed s = costed (width s + 1) (number s) >>= computedFieldM
+
+queueResult :: Bool -> Sample -> M.MemoristM Int
+queueResult first s = do
+    x <- costed 1 (number s)
+    front <- costed 2 (error "check demanded front")
+    rear <- costed 3 (other s)
+    optionValue <- queueFieldM x front rear
+    case optionValue of
+        M.JustT pair -> do
+            M.PairT left right <- M.force pair
+            M.force (if first then left else right)
+        M.NothingT -> error "expected queue result"
 
 unstamped :: Sample -> M.MemoristM (PacketT Int)
 unstamped s = costed (width s + 1) (number s) >>= unstampedM

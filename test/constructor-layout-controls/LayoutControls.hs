@@ -19,3 +19,8 @@ escaped x = do
     M.tick
     items <- M.lazy (L.ConsT x <$> M.lazy (pure L.NilT))
     MoreT <$> M.lazy (pure (EndT items))
+
+singleForce :: M.Th Int -> M.MemoristM Int
+singleForce x = do
+    value <- M.force x
+    pure (value + value)

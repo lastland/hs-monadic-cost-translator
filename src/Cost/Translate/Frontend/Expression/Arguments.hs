@@ -19,15 +19,17 @@ import Cost.Translate.Frontend.Expression.Thunks
     )
 import Cost.Translate.Frontend.Expression.Values (pureScalar)
 import Cost.Translate.Frontend.Resolve (resolve)
-import Cost.Translate.Frontend.Syntax (argumentKey, fieldName)
+import Cost.Translate.Frontend.Syntax (argumentKey, collect, fieldName)
 import Cost.Translate.Output qualified as O
 import Data.Maybe (isNothing)
 import GHC
+import GHC.Types.Name.Occurrence (varName)
 
 type Argument = ([O.Stmt], O.Expr)
 data FieldAction = FieldAction
     { prerequisites :: [O.Stmt]
     , actionBody :: O.Expr
+    , inlineAction :: Bool
     }
 type PrepareIn m = String -> LHsExpr GhcRn -> m Argument
 type Prepare = PrepareIn (Either String)
@@ -78,9 +80,19 @@ fieldAction env prepare render expr = case ordinaryCall env (bare expr) of
     Just (Call args invoke True) -> do
         let plans = map (uncurry plan) args
         inside <- traverse snd plans
-        pure (FieldAction (concatMap fst plans) (lazyArguments inside invoke))
-    _ -> FieldAction [] <$> render expr
+        let body = lazyArguments inside invoke
+            inline = singleAllocation (concatMap fst inside) || blockFree body
+        pure (FieldAction (concatMap fst plans) body inline)
+    _ -> do
+        body <- render expr
+        pure (FieldAction [] body (blockFree body))
     where
+        singleAllocation :: [O.Stmt] -> Bool
+        singleAllocation [L _ (BindStmt _ _ (L _ (HsApp _ f arg)))]
+            | HsVar _ n <- unLoc f
+            , unLoc n == O.rdr varName "M.lazy" =
+                blockFree arg && unLoc n `notElem` collect arg
+        singleAllocation _ = False
         plan n arg
             | isNothing (reuseThunk env arg)
             , Just value <- pureScalar env arg =
@@ -92,3 +104,13 @@ bare :: LHsExpr GhcRn -> LHsExpr GhcRn
 bare expr = case unLoc expr of
     HsPar _ nested -> bare nested
     _ -> expr
+
+blockFree :: O.Expr -> Bool
+blockFree e = not (any block (collect e :: [HsExpr GhcPs]))
+    where
+        block HsDo {} = True
+        block HsLet {} = True
+        block HsIf {} = True
+        block HsCase {} = True
+        block HsLam {} = True
+        block _ = False

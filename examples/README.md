@@ -227,6 +227,11 @@ fmap (\(x, rest) -> (x, Q.potential rest)) result  -- Just (1, 0)
 
 This version uses ordinary lazy lists and returns `Maybe (a, Batched a)`. The [strict batched queue](../hs-pbt/src/Memorist/Example/Queue/Batched.hs) uses a strict list representation, and the [banker's queue](../hs-pbt/src/Memorist/Example/Queue/Bankers.hs) uses strict length fields. Both representations are outside the supported subset. The [Memorist examples](../hs-pbt/src/Memorist/Example/) also provide queue trace generators, QuickCheck cost experiments, and explicit tick/force demos for the handwritten runtime.
 
+In [`dequeueM`](BatchedLazyM.hs), the pair reuses the dequeued element's thunk.
+Its second field suspends the call to `checkM`, including the allocation of
+that call's queue argument. Reading just the element therefore does not
+allocate the argument or inspect the remaining queue.
+
 ### `Datatypes.hs`
 
 `Datatypes.hs` defines `Tree`, the non-regular datatype `Nested`, and the infinite
