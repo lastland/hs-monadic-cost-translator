@@ -448,10 +448,7 @@ dequeueM arg0
                           <$>
                             M.lazy
                               (M.PairT x
-                                 <$>
-                                   M.lazy
-                                     (do arg1 <- M.lazy (pure (BatchedT front rear))
-                                         checkM arg1))
+                                 <$> M.lazy (M.lazy (pure (BatchedT front rear)) >>= checkM))
 
 enqueueM ::
   forall (a :: Type).

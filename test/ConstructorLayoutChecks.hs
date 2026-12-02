@@ -138,9 +138,8 @@ queueField binding = do
     ([first], [second]) <- applicativeFields "M.PairT" pair
     guard (expressionVariable first == Just x)
     action <- unary "M.lazy" second
-    Flow [] [L _ (BindStmt _ pat allocate)] call <- pure (flow action)
-    slot <- patternVariable pat
-    guard ((unary "checkM" call >>= expressionVariable) == Just slot)
+    [allocate, call] <- arguments ">>=" action
+    [] <- arguments "checkM" call
     fields <- unary "M.lazy" allocate >>= unary "pure" >>= arguments "BatchedT"
     guard (traverse expressionVariable fields == Just [front, rear])
 

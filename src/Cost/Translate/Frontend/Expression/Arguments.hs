@@ -80,25 +80,44 @@ fieldAction env prepare render expr = case ordinaryCall env (bare expr) of
     Just (Call args invoke True) -> do
         let plans = map (uncurry plan) args
         inside <- traverse snd plans
-        let body = lazyArguments inside invoke
-            inline = singleAllocation (concatMap fst inside) || blockFree body
-        pure (FieldAction (concatMap fst plans) body inline)
+        pure (callField (concatMap fst plans) inside invoke)
     _ -> do
         body <- render expr
         pure (FieldAction [] body (blockFree body))
     where
-        singleAllocation :: [O.Stmt] -> Bool
-        singleAllocation [L _ (BindStmt _ _ (L _ (HsApp _ f arg)))]
-            | HsVar _ n <- unLoc f
-            , unLoc n == O.rdr varName "M.lazy" =
-                blockFree arg && unLoc n `notElem` collect arg
-        singleAllocation _ = False
         plan n arg
             | isNothing (reuseThunk env arg)
             , Just value <- pureScalar env arg =
                 let (bind, ref) = suspendArgument n (O.ret value)
                  in (bind, pure ([], ref))
             | otherwise = ([], prepare n arg)
+
+callField :: [O.Stmt] -> [Argument] -> ([O.Expr] -> O.Expr) -> FieldAction
+callField before args invoke =
+    case span (null . fst) args of
+        (prefix, arg : rest)
+            | Just allocation <- singleAllocation arg
+            , all (null . fst) rest ->
+                let action
+                        | null rest =
+                            O.op ">>=" allocation (invoke (map snd prefix))
+                        | otherwise = body
+                 in FieldAction before action True
+        _ -> FieldAction before body (blockFree body)
+    where
+        body = lazyArguments args invoke
+
+singleAllocation :: Argument -> Maybe O.Expr
+singleAllocation ([L _ (BindStmt _ pat rhs)], ref)
+    | VarPat _ binder <- unLoc pat
+    , HsVar _ use <- unLoc ref
+    , unLoc use == unLoc binder
+    , HsApp _ f arg <- unLoc rhs
+    , HsVar _ n <- unLoc f
+    , unLoc n == O.rdr varName "M.lazy"
+    , blockFree arg && unLoc n `notElem` collect arg =
+        Just rhs
+singleAllocation _ = Nothing
 
 bare :: LHsExpr GhcRn -> LHsExpr GhcRn
 bare expr = case unLoc expr of

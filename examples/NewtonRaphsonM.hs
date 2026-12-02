@@ -272,8 +272,8 @@ approximationsM n x
        L.ConsT (x :: M.Th Double)
          <$>
            M.lazy
-             (do arg3 <- M.lazy (nextM (n :: M.Th Double) (x :: M.Th Double))
-                 approximationsM (n :: M.Th Double) arg3)
+             (M.lazy (nextM (n :: M.Th Double) (x :: M.Th Double))
+                >>= approximationsM (n :: M.Th Double))
 
 sqrtNRM ::
   M.Th Double -> M.Th Double -> M.Th Double -> M.MemoristM Double

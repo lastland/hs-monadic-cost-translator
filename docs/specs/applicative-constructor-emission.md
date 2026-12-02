@@ -94,7 +94,9 @@ pass it to a function. In `BatchedLazyM.dequeueM`, the pair's second field
 should contain the allocation of `BatchedT front rear` followed by `checkM`,
 without a local `compute0` binding. Keep both steps inside that field's
 `M.lazy`: allocating the argument alongside the outer pair would advance the
-caller even when the pair is never forced.
+caller even when the pair is never forced. When this single allocation
+supplies the final argument, render `allocation >>= function` (or a partially
+applied function). Keep `do` for longer dependent clauses.
 
 The maintained `examples/DatatypesM.hs` example should have the following shape,
 with generated names and formatting allowed to differ:
