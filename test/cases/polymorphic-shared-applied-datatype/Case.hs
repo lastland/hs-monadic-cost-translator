@@ -25,6 +25,12 @@ paid n = do
     count <- M.lazy (M.tick >> pure n)
     generic input count
 
+fieldCall :: Bool -> Int -> M.MemoristM Views
+fieldCall flag n = do
+    test <- M.lazy (M.tick >> pure flag)
+    count <- M.lazy (M.tick >> pure n)
+    G.fieldViewsM test count
+
 sourceRoots :: Int -> Int
 sourceRoots n = let (a,b) = Source.views () n in root a + root b
   where
@@ -131,9 +137,7 @@ probes =
         pure (a == b && c == d && distinct a && distinct c && all (`notElem` c) a)
     ] ++
     [ scalarSource ("applied-field/" ++ show flag ++ "/" ++ show demand) (const expected) $ \s -> do
-        test <- M.lazy (M.tick >> pure flag)
-        count <- M.lazy (M.tick >> pure (number s))
-        result <- G.fieldViewsM test count
+        result <- fieldCall flag (number s)
         if demand then optionals result else roots result
     | flag <- [False, True], demand <- [False, True]
     , let (a,b) = Source.fieldViews flag 0
@@ -142,6 +146,10 @@ probes =
               | demand = case optional of Nothing -> 0; Just _ -> 1
               | otherwise = 1
           expected = observe a + observe b
+    ] ++
+    [ snapshot ("applied-field/" ++ show flag ++ "/forced-optional-full-run") $ \s ->
+        M.runM (fieldCall flag (number s) >>= optionals) M.nzero
+    | flag <- [False, True]
     ]
 
 distinct :: Eq a => [a] -> Bool

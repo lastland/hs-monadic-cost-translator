@@ -13,7 +13,7 @@ import Control.Monad (guard, zipWithM)
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Datatypes (renderType)
 import Cost.Translate.Frontend.Environment
-import Cost.Translate.Frontend.Expression.Arguments (inlineFieldBind)
+import Cost.Translate.Frontend.Expression.Arguments (inlineableFieldAction)
 import Cost.Translate.Frontend.Expression.Conditions (underCondition)
 import Cost.Translate.Frontend.Expression.Thunks
     ( lazyThunk
@@ -380,7 +380,7 @@ emitPayload prepare emit env payload@(Payload _ _ _ body) = case body of
             Nothing -> do
                 action <- emit env expression
                 pure (Allocate name (lazyThunk (transform action)) (O.v name))
-        compact action = fromMaybe action (inlineFieldBind action)
+        compact action = fromMaybe action (inlineableFieldAction action)
         field (name, Ordinary expression) = ordinary compact name expression
         field (name, Generalized nested) = do
             ty <- payloadType env nested
