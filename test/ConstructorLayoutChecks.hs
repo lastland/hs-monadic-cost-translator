@@ -73,10 +73,15 @@ checkConstructorLayout select = do
 selectorField :: (Expr -> Maybe Expr) -> Binding -> Maybe ()
 selectorField subject binding = do
     [x] <- traverse patternVariable (m_pats binding)
+    end <- afterEntryTick binding
+    child "M.JustT" end >>= subject >>= shortCall "stampM" "PacketT" [x, x]
+
+afterEntryTick :: Binding -> Maybe Expr
+afterEntryTick binding = do
     body <- oneRhs binding
     Flow [] [L _ (BodyStmt _ tick _ _)] end <- pure (flow body)
     [] <- arguments "M.tick" tick
-    child "M.JustT" end >>= subject >>= shortCall "stampM" "PacketT" [x, x]
+    pure end
 
 signedInt :: Expr -> Maybe Expr
 signedInt action = do
@@ -98,9 +103,7 @@ reusedTree :: Int -> Int -> Binding -> Maybe ()
 reusedTree layers size binding = do
     [p] <- pure (m_pats binding)
     x <- patternVariable p
-    body <- oneRhs binding
-    Flow [] [L _ (BodyStmt _ tick _ _)] end <- pure (flow body)
-    [] <- arguments "M.tick" tick
+    end <- afterEntryTick binding
     nest layers end >>= reusedSpine x size
 
 nest :: Int -> Expr -> Maybe Expr
