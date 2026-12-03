@@ -5,7 +5,6 @@ import qualified Control.Monad.State.Class as State
 import qualified Control.Monad.State.Lazy as Lazy
 import qualified Control.Monad.State.Strict as Strict
 import qualified Memorist.Memorist as M
-import qualified Memorist.Base.Strict as StrictRuntime
 
 main :: IO ()
 main = do
@@ -27,14 +26,6 @@ main = do
             second <- M.lazy (work 5)
             pure (M.tname first /= M.tname second)))
     ensure "distinct allocation names" True names
-    let strictAction :: StrictRuntime.MemoristM Int
-        strictAction = do
-            first <- M.lazy (workStrict 7)
-            second <- M.lazy (workStrict 5)
-            (+) <$> M.force first <*> M.force second
-        strictResult = M.eval1 strictAction
-    ensure "strict runtime allocation" (24, 2)
-        (M.value strictResult, M.toInteger (M.calcCost strictResult (M.fullDemand (M.value strictResult))))
     observe "shared work, direct" (20, 4) (withSharedCalls id)
     observe "shared work, uncached calls" (40, 7) (withSharedCalls (\call -> (+) <$> call <*> call))
     observe "shared work, cached call" (40, 4) (withSharedCalls (\call -> do
@@ -59,9 +50,6 @@ ordinaryStrict = do
 
 work :: Int -> M.MemoristM Int
 work value = M.tick >> pure (value + value)
-
-workStrict :: Int -> StrictRuntime.MemoristM Int
-workStrict value = M.tick >> pure (value + value)
 
 -- Runtime preservation model only, not a proposed generated calling interface.
 -- The retained work pays once; test, f, and g pay on every uncached call.

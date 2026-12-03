@@ -18,9 +18,9 @@
 module Probes where
 
 import Control.Exception ( SomeException, evaluate, try )
-import qualified Memorist.Example.List as ML
+import qualified Memorist.Base.Thunk as MT ( toInteger )
 import Memorist.Data.List ( ListD (..), ListT (..) )
-import qualified Memorist.Base.Thunk as MT
+import qualified Memorist.Example.List as ML ( concatM, foldrM, headM, mapMM, takeM )
 import Memorist.Memorist
 import qualified Test.QuickCheck as QC
 
@@ -48,31 +48,42 @@ part1
     => (Th (Rep a) -> m b) -> a -> Dem b -> Integer
 part1 fM x d = MT.toInteger (infcost' (fromPure1 fM x) d)
 
+-- | Compare costs under a single demand drawn from the left result.
+sameCostOnDemand :: (Memorist s m, DemandArb a) => m a -> m a -> QC.Property
+sameCostOnDemand lhs rhs = exactly lhs $ \_ d -> MT.toInteger (infcost' rhs d)
+
 len :: [a] -> Integer
 len = fromIntegral . length
 
 --------------------------------------------------------------------------------
--- P1: named callback (map succ)
+-- P1: named callback (map inc)
 --------------------------------------------------------------------------------
 
 -- Source:
 --
--- > mapSucc xs = map succ xs
+-- > inc x      = x + 1
+-- > mapSucc xs = map inc xs
 --
--- Generator output (replacements map->ML.mapMM, succ->ML.succM; named
--- function reference in a callback position is suspended with
--- @tf <- lazy $ return succM@; the map call is a tail call):
+-- The probe's named increment has one entry tick per call.
+incM :: Th Int -> MemoristM Int
+incM tx = do
+    tick
+    x <- force tx
+    return $ x + 1
+
+-- Generator output: suspend the reference to incM in the callback position
+-- and tail-call the map replacement, ML.mapMM.
 p1MapSuccM :: Th (ListT Int) -> MemoristM (ListT Int)
 p1MapSuccM txs = do
     tick
-    tf <- lazy $ return ML.succM
+    tf <- lazy $ return incM
     ML.mapMM tf txs
 
 -- Cost derivation, input @[a1..an]@, 'fullDemand':
 --
 --   * 1   entry tick of mapSuccM
 --   * 1   tick of the outermost ML.mapMM call (runs eagerly)
---   * n   ticks of succM, one per demanded element (each suspended in the
+--   * n   ticks of incM, one per demanded element (each suspended in the
 --         element thunk tz_i, forced by the demand)
 --   * n   ticks of the recursive ML.mapMM calls, one per tail including
 --         the final nil call (each suspended in tzs_i, forced by the
@@ -88,7 +99,7 @@ p1Cost = full1 p1MapSuccM
 -- Partial demand @ConsD^k Skip@ (first k of n elements, n >= k):
 --   * 1   entry tick
 --   * 1   outermost mapMM tick
---   * k   succM ticks
+--   * k   incM ticks
 --   * k-1 tail mapMM ticks (the k-th tail thunk is never demanded)
 --
 --   total = 2k + 1.  Here: n = 3, k = 2 => 5.
@@ -101,7 +112,7 @@ p1PartialExpected :: Integer
 p1PartialExpected = 5
 
 p1Correct :: [Int] -> Bool
-p1Correct xs = correct (fromPure1 p1MapSuccM xs) (map succ xs)
+p1Correct xs = correct (fromPure1 p1MapSuccM xs) (map (+ 1) xs)
 
 --------------------------------------------------------------------------------
 -- P2: partial application at non-binary arity (add3)
@@ -311,47 +322,58 @@ p3Example3NSCost = full1 p3Example3NSM
 -- P4: composition chains
 --------------------------------------------------------------------------------
 
--- Source:  @mapSucc2 xs = map (succ . succ) xs@
+-- Source:  @mapSucc2 xs = map (inc . inc) xs@, using P1's increment.
 --
 -- Generator output: two-operand composition is
--- @tf <- lazy $ composeM succM succM@ (no tick for composition).
+-- @tf <- lazy $ composeM incM incM@ (no tick for composition).
 p4MapSucc2M :: Th (ListT Int) -> MemoristM (ListT Int)
 p4MapSucc2M txs = do
     tick
-    tf <- lazy $ composeM ML.succM ML.succM
+    tf <- lazy $ composeM incM incM
     ML.mapMM tf txs
 
 -- Derivation, input length k, 'fullDemand':
 --
 --   * 1   entry tick
 --   * k+1 mapMM ticks
---   * 2k  succM ticks (inner + outer per element; composeM itself costs 0)
+--   * 2k  incM ticks (inner + outer per element; composeM itself costs 0)
 --
---   total = 3k + 2.  This is exactly the paper's mapSuccM2 parity target.
+--   total = 3k + 2.
 p4MapSucc2Expected :: [Int] -> Integer
 p4MapSucc2Expected xs = 3 * len xs + 2
 
 p4MapSucc2Cost :: [Int] -> Integer
 p4MapSucc2Cost = full1 p4MapSucc2M
 
--- Parity with the paper's hand-written ML.mapSuccM2 under the same
--- randomly generated demands (compareOnSame derives the demand from the
--- first program's result and compares costs with (==)).
-p4ParityMapSuccM2 :: [Int] -> QC.Property
-p4ParityMapSuccM2 xs =
-    compareOnSame (fromPure1 p4MapSucc2M xs) (fromPure1 ML.mapSuccM2 xs) (==)
+-- The wrapper and the first mapMM call always tick. Each demanded head
+-- runs incM twice; each demanded tail runs mapMM once, even at Need NilD.
+p4MapSucc2ExactDemandCost :: [Int] -> QC.Property
+p4MapSucc2ExactDemandCost xs =
+    exactly (fromPure1 p4MapSucc2M xs) $ \_ d -> 2 + demandTicks d
+  where
+    demandTicks :: ListD Int -> Integer
+    demandTicks NilD = 0
+    demandTicks (ConsD dx dxs) = headTicks dx + tailTicks dxs
+    headTicks Skip = 0
+    headTicks (Need _) = 2
+    tailTicks Skip = 0
+    tailTicks (Need d) = 1 + demandTicks d
 
--- Source:  @mapSucc3 xs = map (succ . succ . succ) xs@
+p4MapSucc2SpineCost :: Integer
+p4MapSucc2SpineCost =
+    part1 p4MapSucc2M ([1] :: [Int]) (ConsD Skip (Need NilD))
+
+-- Source:  @mapSucc3 xs = map (inc . inc . inc) xs@
 --
 -- Generator output for a 3-chain (CONVENTIONS):
 -- @tf <- lazy (composeM e2 e3 >>= composeM e1)@.
 p4MapSucc3M :: Th (ListT Int) -> MemoristM (ListT Int)
 p4MapSucc3M txs = do
     tick
-    tf <- lazy (composeM ML.succM ML.succM >>= composeM ML.succM)
+    tf <- lazy (composeM incM incM >>= composeM incM)
     ML.mapMM tf txs
 
--- Derivation: entry 1 + mapMM (k+1) + 3k succM  =  4k + 2.
+-- Derivation: entry 1 + mapMM (k+1) + 3k incM  =  4k + 2.
 p4MapSucc3Expected :: [Int] -> Integer
 p4MapSucc3Expected xs = 4 * len xs + 2
 
@@ -602,12 +624,12 @@ p6CorrectB n xs = correct (fromPure2 p6TakeBM n xs) (take n xs)
 -- Both variants cost the same on defined inputs, under random demands.
 p6ParityAB :: Int -> [Int] -> QC.Property
 p6ParityAB n xs =
-    compareOnSame (fromPure2 p6TakeAM n xs) (fromPure2 p6TakeBM n xs) (==)
+    sameCostOnDemand (fromPure2 p6TakeAM n xs) (fromPure2 p6TakeBM n xs)
 
 -- Guard-first variant is cost-identical to the library takeM.
 p6ParityBML :: Int -> [Int] -> QC.Property
 p6ParityBML n xs =
-    compareOnSame (fromPure2 p6TakeBM n xs) (fromPure2 ML.takeM n xs) (==)
+    sameCostOnDemand (fromPure2 p6TakeBM n xs) (fromPure2 ML.takeM n xs)
 
 -- Demand precision: defined first cons, bottom tail; taking 1 element
 -- with the tail demand skipped never touches the bottom and costs 1
@@ -678,4 +700,4 @@ p7Correct xss = correct (fromPure1 p7MyConcatM xss) (concat xss)
 -- under randomly generated demands.
 p7ParityConcatM :: [[Int]] -> QC.Property
 p7ParityConcatM xss =
-    compareOnSame (fromPure1 p7MyConcatM xss) (fromPure1 ML.concatM xss) (==)
+    sameCostOnDemand (fromPure1 p7MyConcatM xss) (fromPure1 ML.concatM xss)

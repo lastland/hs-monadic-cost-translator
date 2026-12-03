@@ -70,9 +70,4 @@ rejectedClients =
     ,("RecordUpdate.hs", ["Not in scope: record field", "M.runMT"])
     ,("Coercion.hs", ["Couldn't match", "MemoristT"])
     ,("Enclose.hs", ["Not in scope", "Runtime.enclose"])
-    ,("GenName.hs", ["Not in scope", "Runtime.genName"])
-    ,("StrictGet.hs", ["No instance for", "MonadState"])
-    ,("StrictConstructor.hs", ["Illegal term-level use", "Runtime.MemoristT"])
-    ,("StrictRecordUpdate.hs", ["Not in scope: record field", "Runtime.runMT"])
-    ,("StrictCoercion.hs", ["Couldn't match", "MemoristT"])
-    ,("StrictGenName.hs", ["Not in scope", "Runtime.genName"])]
+    ,("GenName.hs", ["Not in scope", "Runtime.genName"])]

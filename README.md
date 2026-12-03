@@ -9,8 +9,8 @@ conversions and demand generators for testing in GHCi or QuickCheck.
 ## Setup and First Example
 
 Requires GHC 9.10.3 and Stack. `stack.yaml` pins LTS 24.22 and `QuickCheck-2.17.1.0` and
-registers both packages; Git pins the [external `hs-pbt/` submodule](hs-pbt) tracking
-[upstream `MemoristANT`](https://github.com/hzelkatz/memorist-hs-pbt/tree/main) (see
+registers both packages; Git pins the [external `hs-pbt/` submodule](hs-pbt) to
+[`MemoristANT` at `09ba3288`](https://github.com/hzelkatz/memorist-hs-pbt/tree/09ba328838bd38d0becf774c894fb3bbb2551425) (see
 [runtime setup](docs/runtime.md#setup-and-build)). From the repository root, initialize the
 runtime, build both packages, translate [the `Basic` example](examples/Basic.hs)
 (`double x = x + x`), and load the output in GHCi:
@@ -109,10 +109,8 @@ its constructors (such as `Tree(..)`) if you use an explicit export list.
   [test suite registry](test/Main.hs)). Beyond CLI typechecking, it verifies runtime modules
   against [audited source fingerprints](test/ConstructionRuntime.hs), enforces
   construction-only rules, and compares values and ticks against handwritten references.
-  Because the pinned `hs-pbt/` submodule's `Memorist.Base.Thunk` differs from its audited
-  fingerprint, reference cases and construction checks stop at setup against this pin; CLI
-  typechecking and runtime-free checks (`validate.sh`, `diagnostics`, `fixture-policy`,
-  `--list-reference-cases`) do not depend on that check.
+  If setup reports a fingerprint mismatch, check that `hs-pbt/` is at the pinned revision
+  and rebuild `MemoristANT:lib` in the Stack project running the tests.
 
 ```sh
 sh scripts/stack-test.sh  # passing references + infrastructure

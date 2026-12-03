@@ -24,7 +24,7 @@ costCase name computed expected =
 
 tests :: TestTree
 tests = testGroup "cost-translate integration"
-    [ testGroup "P1 named callback (map succ)"
+    [ testGroup "P1 named callback (map inc)"
         [ costCase "full demand 2n+2 (n=3)" (p1Cost [1, 2, 3]) (p1Expected [1, 2, 3])
         , costCase "full demand 2n+2 (n=0)" (p1Cost []) (p1Expected [])
         , costCase "partial demand 2-of-3: 2k+1" p1PartialCost p1PartialExpected
@@ -59,8 +59,8 @@ tests = testGroup "cost-translate integration"
               p4MapSucc2Cost xs QC.=== p4MapSucc2Expected (xs :: [Int])
         , qc "2-chain value correctness" $ \xs ->
               p4MapSucc2Correct (xs :: [Int])
-        , qc "2-chain parity with ML.mapSuccM2" $ \xs ->
-              p4ParityMapSuccM2 (xs :: [Int])
+        , qc "2-chain: exact cost on random demands" p4MapSucc2ExactDemandCost
+        , costCase "2-chain: skip singleton head, demand its empty tail" p4MapSucc2SpineCost 3
         , qc "3-chain: 4k+2" $ \xs ->
               p4MapSucc3Cost xs QC.=== p4MapSucc3Expected (xs :: [Int])
         , qc "3-chain value correctness" $ \xs ->

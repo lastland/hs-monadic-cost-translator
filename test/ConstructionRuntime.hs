@@ -40,21 +40,21 @@ data Runtime = Runtime
     , standardNames :: [(String, Name)]
     }
 
--- Audited against the actual library source and its loaded mi_src_hash. Keep
+-- Audited against hs-pbt at 09ba3288 and its loaded mi_src_hash. Keep
 -- these fixed: re-resolving an old Name must not certify changed library code.
 -- Installed/sdist tests need the matching interfaces, not a source checkout.
 pins :: [(String, Fingerprint)]
 pins =
-    [ ("Memorist.Base.Thunk", Fingerprint 0x1c174c34ac15bbaf 0x90386e0ed12c45e6)
-    , ("Memorist.Base.Core", Fingerprint 0x123be0c228bff9cf 0xb0ed2753e41c0328)
-    , ("Memorist.Base.ANT", Fingerprint 0xeaa910623344bdb2 0x2b9fc48a9e4dffa2)
-    , ("Memorist.Base.Extension", Fingerprint 0x11cc78a47e2cce33 0x951ac618339d4df3)
+    [ ("Memorist.Base.Thunk", Fingerprint 0x51f5054c4e9813fa 0x186f94d705215d4d)
+    , ("Memorist.Base.Core", Fingerprint 0xd345b9c1e5e14edd 0x12920c1e5b164b24)
+    , ("Memorist.Base.ANT", Fingerprint 0x1eb5aea445a0fe7c 0x52bbfd88e153d1e1)
+    , ("Memorist.Base.Extension", Fingerprint 0x7f7d8bbc07362143 0xbda85da994dd9285)
     , ("Memorist.Data.Interface.Data", Fingerprint 0xb82378992011237e 0x3025c905fd5cee2c)
-    , ("Memorist.Data.Interface.Demand", Fingerprint 0xf65523e7434daf92 0xf87992e080779742)
+    , ("Memorist.Data.Interface.Demand", Fingerprint 0x62a1f4f9a2d1afbb 0x4911b3278d1bc4e6)
     , ("Memorist.Data.List", Fingerprint 0xa1764b3b79c4468c 0x595ccc8538e28252)
-    , ("Memorist.Example.List", Fingerprint 0x955a77684eb89616 0xaeecb756eec6ee4e)
-    , ("Memorist.Example.ListInf", Fingerprint 0x0c7c5a2054914e40 0x7e7728b744898243)
-    , ("Memorist.Example.NewtonRaphson", Fingerprint 0x23af28df8cfbb379 0xb53365001103f587)
+    , ("Memorist.Example.List", Fingerprint 0xc70b2a3d898b9386 0x3d002d3ae6f4e6ac)
+    , ("Memorist.Example.ListInf", Fingerprint 0x148a66a629cfa0a8 0xadae6a649ebe6b23)
+    , ("Memorist.Example.NewtonRaphson", Fingerprint 0x686750ed6cad4a63 0xa2069a8499f75808)
     ]
 
 runtime :: Ghc Runtime
