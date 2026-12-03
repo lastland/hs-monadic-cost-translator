@@ -1,19 +1,17 @@
 # Haskell Cost-Monadic Translator
 
-`cost-translate` translates a single pure Haskell module into an instrumented module for
-`MemoristANT`, so you can measure the work needed to observe all or part of a lazy result.
-Translated code represents datatype fields and local values as explicit thunks (`Th`) in
-`MemoristM`, counts source function entries as ticks alongside output values, and generates
-conversions and demand generators for testing in GHCi or QuickCheck.
+`cost-translate` is the prototype automated translator described in Section 7 ("Automating the
+translation") of *QuickChecking the Cost of Laziness over Infinite Structures*. From a single
+pure Haskell module, it generates a `MemoristANT` module containing translated functions,
+representation (`*T`) and demand (`*D`) datatypes, `Repr`/`Demand`/`DemandArb` instances, and
+budget-bounded QuickCheck demand generators and shrinkers.
 
-## Setup and First Example
+## Setup and Quick Start
 
-Requires GHC 9.10.3 and Stack. `stack.yaml` pins LTS 24.22 and `QuickCheck-2.17.1.0` and
-registers both packages; Git pins the [external `hs-pbt/` submodule](hs-pbt) to
-[`MemoristANT` at `09ba3288`](https://github.com/hzelkatz/memorist-hs-pbt/tree/09ba328838bd38d0becf774c894fb3bbb2551425) (see
-[runtime setup](docs/runtime.md#setup-and-build)). From the repository root, initialize the
-runtime, build both packages, translate [the `Basic` example](examples/Basic.hs)
-(`double x = x + x`), and load the output in GHCi:
+Requires GHC 9.10.3 and Stack. `stack.yaml` pins LTS 24.22 and `QuickCheck-2.17.1.0`; Git pins
+[`hs-pbt/`](hs-pbt) to [`MemoristANT` at `09ba3288`](https://github.com/hzelkatz/memorist-hs-pbt/tree/09ba328838bd38d0becf774c894fb3bbb2551425).
+From the repository root, initialize the runtime, build both packages, translate
+[`examples/Basic.hs`](examples/Basic.hs) (`double x = x + x`), and open the output in GHCi:
 
 ```sh
 git submodule sync -- hs-pbt
@@ -26,108 +24,119 @@ stack exec -- ghci -ignore-dot-ghci -v0 -package MemoristANT -package QuickCheck
     -i -i"$work" "$work/Generated.hs"
 ```
 
-In GHCi, evaluate `doubleM` on `5 :: Int`:
+In GHCi, evaluate `doubleM` on `5 :: Int` and QuickCheck its tick count:
 
 ```haskell
 import qualified Memorist.Memorist as M
+import qualified Test.QuickCheck as QC
 let m = M.fromPure1 doubleM (5 :: Int)
 (M.value (M.eval1 m), M.toInteger (M.infcost m M.fullDemand))
+-- (10,1)
+QC.quickCheck $ \(x :: Int) -> M.fromPure1 doubleM x `M.exactly` \_ _ -> (1 :: Int)
+-- +++ OK, passed 100 tests.
 ```
 
-GHCi prints `(10,1)`: `doubleM` runs `M.tick` (`1` tick), `M.fromPure1` wraps `5` in a
-zero-cost thunk, and `+` charges `0` entry ticks while reusing the forced `x`.
-
 `cost-translate` has no build-time dependency on `MemoristANT`: Cabal builds work without
-`hs-pbt/`, and updating `hs-pbt/` requires rebuilding `MemoristANT:lib`. See the
-[examples guide](examples/README.md) for GHCi walkthroughs and an index of checked-in `*M.hs`
-modules.
+`hs-pbt/`, and updating `hs-pbt/` requires rebuilding `MemoristANT:lib`. See
+[`examples/README.md`](examples/README.md) for GHCi walkthroughs and checked-in `*M.hs` modules.
 
-## Cost, Demand, and Sharing
+## Translation Model
 
-- **Entry ticks**: `cost-translate` instruments GHC's renamed syntax before optimization
-  ([source cost semantics](docs/adr/0001-source-cost-semantics.md)). Translated functions,
-  generated record selectors (`<field>M`), and emitted `FoldableT` folds on `MaybeT`/`PairT`
-  charge `1` entry tick (`ListT` delegates to `Memorist.Example.List`); constructors,
-  adapters, conversions, and scalar operators add `0` entry ticks while still paying for any
-  thunks they force.
-- **Full vs. partial demand**: A *demand* specifies how much of a lazy result you inspect,
-  marking each thunk field (`M.Th a`) as `M.Skip` (asks nothing of that field) or `M.Need d`
-  (forces it and applies sub-demand `d`). Use `M.infcost m M.fullDemand` for a whole finite
-  value, or `M.infcost' m d` with a concrete partial demand—even on infinite structures.
-- **Sharing and generated API**: Translated functions (`doubleM :: M.Th Int -> M.MemoristM Int`)
-  and top-level values (`seedM :: M.MemoristM Int`) are plain module-level bindings with no
-  initializer or environment record. Local `let`/`where` bindings, arguments, and constructor
-  fields are represented as thunks shared across their uses (supported polymorphic locals
-  share natively), whereas top-level values are uncached monadic actions: each execution
-  recomputes without reusing results or thunks from a previous execution ([thunk design](docs/adr/0004-explicit-thunks-and-limited-function-translation.md);
-  [sharing example](examples/Shared.hs)). For each source `data` type such as `Tree a`, the
-  generated module exports `TreeT`, `TreeD`, `Repr`/`Demand` instances, and QuickCheck
-  helpers (`genTreeDemand`, `shrinkTreeDemand`).
+- **Entry ticks**: `cost-translate` instruments GHC's renamed syntax before optimization. Every
+  positive-arity source function, generated record selector (`<field>M`), and `FoldableT` fold
+  on `MaybeT`/`PairT` charges `1` entry tick (unlike the paper's manual sorting examples, which
+  tick only comparisons). Constructors, zero-argument values, partial-application/composition
+  adapters, conversions, and scalar operators emit `0` ticks while paying for any forced
+  operands. Supported runtime list/stream combinators delegate to `hs-pbt/`.
+- **Generated API and bounded demands**: Source bindings gain an `M` suffix (`doubleM`); source
+  `data` types and constructors gain `T` and `D` suffixes (`TreeT`, `TreeD`), with `Repr`,
+  `Demand`, `LBoundDemand`, `DemandArb`, `ReprDemand`, and `ReprDemandArb` instances. Generated
+  `gen<Type>Demand` and `shrink<Type>Demand` helpers bound demand depth by an integer budget so
+  random demand generation terminates even on infinite structures.
+- **Sharing boundary**: Local `let`/`where` bindings, arguments, and constructor fields share
+  thunks across uses. Top-level zero-argument values (`seedM :: M.MemoristM Int`) remain uncached
+  `MemoristM` actions so top-level functions stay directly callable without an environment
+  record ([`examples/Shared.hs`](examples/Shared.hs)).
+- **Verification gate**: `stack run cost-translate -- SOURCE.hs OUTPUT.hs` names the generated
+  module after `OUTPUT`'s base name (must be an uppercase Haskell module name), logs to
+  `OUTPUT.hs.log`, and typechecks a staged candidate with `ghc -fno-code` against `MemoristANT`
+  and `QuickCheck` before atomically replacing `OUTPUT.hs`. Failures leave any existing
+  `OUTPUT.hs` untouched. When `SOURCE.hs` declares `data` types, generated code emits
+  `import qualified <SourceModule> as Source`, so pass `-i<sourceDir>` to GHC/GHCi and export
+  each datatype with its constructors (such as `Tree(..)`) when using an explicit export list.
 
-## Translating Modules and Practical Limits
+## Supported Subset and Limits
 
-Run `stack run cost-translate -- SOURCE.hs OUTPUT.hs` using an uppercase Haskell module name
-as the output base name (for example, `Generated.hs` emits `module Generated where`). Each
-run logs to `OUTPUT.hs.log` and typechecks a staged candidate with `ghc -fno-code` against
-`MemoristANT` and `QuickCheck` before atomically publishing `OUTPUT.hs` ([external runtime interface](docs/adr/0003-external-monadic-interface.md)).
-On failure, it exits non-zero, preserves any existing `OUTPUT.hs`, and logs the diagnostic
-(plus any rejected candidate, if one was generated) in `OUTPUT.hs.log`; if GHC cannot find
-runtime modules, initialize `hs-pbt/` and run `stack build MemoristANT:lib`.
+- **Imports and library bindings**: `cost-translate` accepts one module per run, importing only
+  `Prelude` and `Memorist.Example.NewtonRaphson` (`repeatly`). Built-in runtime replacements
+  cover `head`, `tail`, `map`, `filter`, `zipWith`, `foldr`, `foldl`, `concatMap`, `scanl`,
+  `Just`, `Nothing`, and scalar operators (`+`, `-`, `*`, `/`, `div`, `mod`, `quot`, `rem`,
+  `==`, `/=`, `<`, `>`, `<=`, `>=`, `&&`, `||`). Define other `Prelude` functions (such as
+  `(++)`, `take`, `reverse`, `abs`, and `not`) in the source module.
+- **Supported constructs**: Plain `data` types (recursive, non-regular, higher-kinded, record,
+  infix), multi-equation functions, guards and pattern guards, `case`, `if`, `let`/`where`,
+  named local functions with captures, non-recursive value bindings (including `let !x = ...`),
+  named callbacks, prefix partial application, composition (`.`), pairs, and `()`.
+- **Scalar comparisons and strict operators**: Arithmetic and comparison operators force both
+  operands, whereas `&&` and `||` short-circuit. `cost-translate` restricts `Eq`/`Ord`
+  comparisons to primitive scalars (`Int`, `Integer`, `Bool`, `Float`, `Double`, `Char`, `()`) or
+  `Scalar`-constrained type variables so comparisons never observe thunk metadata.
+- **Unsupported**: Lambdas, operator sections, `$`, `deriving`, `newtype`, type synonyms, user
+  typeclasses/instances, strict fields, existential/constrained/indexed GADTs, destructuring
+  pattern bindings, irrefutable patterns, recursive zero-argument value bindings (tying the
+  knot), point-free function aliases without static arity, unsaturated non-nullary constructors,
+  record updates, list comprehensions/ranges, tuples beyond pairs, and
+  `Strict`/`StrictData`/`RebindableSyntax`.
 
-Generated modules emit `import qualified <SourceModule> as Source` only when the source
-defines `data` types needing `Repr` conversions (modules like `Basic.hs` omit it). When your
-source declares datatypes, pass `-i<sourceDir>` to GHC/GHCi and export every datatype and
-its constructors (such as `Tree(..)`) if you use an explicit export list.
+## Codebase Guide
 
-- **Scope**: One module per run ([single-module boundary](docs/adr/0002-ghc-api-and-single-module-boundary.md)),
-  importing only `Prelude` (or `repeatly` from `Memorist.Example.NewtonRaphson`), with plain
-  `data` types (no `deriving`), multi-equation functions, `case`, guards, local functions,
-  non-recursive value bindings (including unconstrained `let !x = ...`), and standard
-  list/fold combinators. Unsupported forms include lambdas, sections, `newtype`/type
-  synonyms/GADTs, user typeclasses, strict fields, irrefutable patterns, recursive value
-  bindings, point-free aliases without static arity (write `f xs = map g xs`), record
-  updates, list comprehensions, and tuples beyond `(a, b)` and `()`.
-- **Strict operators and scalar comparisons**: Translated arithmetic operators demand their
-  operands, and translated comparisons demand both operands. Comparisons are further
-  restricted to primitive scalars (`Int`, `Integer`, `Bool`, `Float`, `Double`, `Char`, `()`)
-  or `Scalar`-marked type variables, because runtime `Eq`/`Ord` on thunked types compares
-  thunk metadata. If a custom instance ignores an operand, the translated call still forces
-  it and may charge extra ticks or diverge; caller-supplied instances for those translated
-  operators must also respect thunk accounting (never reading `tval` or bypassing `force`).
-- **Typechecking vs. construction checks**: `cost-translate` checks only that generated code
-  typechecks against `MemoristANT` and `QuickCheck`; some typechecking outputs (such as
-  legacy polymorphic sharing fallbacks or open `FoldableT` calls) stay outside the stricter
-  construction-only contract enforced by the reference suite.
+- `app/` — CLI entry point (`app/Main.hs`).
+- `public/` — Public library facade (`Cost.Translate`).
+- `src/Cost/` — Staging, verification, and atomic publication (`Publication.hs`), plus the
+  translator pipeline in `src/Cost/Translate/`:
+  - `Frontend.hs`, `Frontend/` — GHC API session (`noBackend`), semantic gates, name resolution,
+    and expression/pattern lowering from renamed syntax.
+  - `Datatypes.hs`, `Datatypes/`, `Kinds/` — `*T`/`*D` types, conversions, higher-kinded lifting,
+    and budget-bounded demand generators.
+  - `Sharing/`, `Specialize/` — Thunk allocation, polymorphic and dictionary-sensitive local
+    sharing, and specialization.
+  - `Validation.hs`, `Callable.hs`, `Primitive.hs`, `Foldable.hs` — Core scalar-comparison
+    checks, calling-convention adapters, scalar operators, and `FoldableT`.
+  - `Output/`, `Pretty.hs` — Direct GHC `GhcPs` AST construction and single-pass pretty-printing.
+- `examples/` — Pure Haskell sources paired with checked-in `*M.hs` translations
+  ([examples guide](examples/README.md)).
+- `hs-pbt/` — Pinned external `MemoristANT` runtime submodule ([runtime contract](docs/runtime.md)).
+- `test/` — Reference value/cost test suite (`test/cases/`), static fixture-policy checks
+  ([reference-policy specimens](test/reference-policy/README.md)), runtime-allocator checks, and
+  Python policy tests.
+- `integration/` — Separate Stack project with external-runtime feasibility probes and runtime
+  behavior suites.
+- `scripts/` and `docs/` — Validation/test scripts, [source-check policy](docs/source-policy.md),
+  [runtime contract](docs/runtime.md), and ADRs (`docs/adr/`).
 
 ## Testing and Validation
 
-- **Runtime-free checks**: `sh scripts/validate.sh` runs formatting, source limits, lint,
-  policy checks, a warning-clean Cabal build, and runtime-free tests without `hs-pbt/`. See
-  the [source-check guide](docs/source-policy.md) for tool pins, standalone lint, and
-  integration suites.
-- **Reference and construction suite**: Run via `sh scripts/stack-test.sh` (groups in the
-  [test suite registry](test/Main.hs)). Beyond CLI typechecking, it verifies runtime modules
-  against [audited source fingerprints](test/ConstructionRuntime.hs), enforces
-  construction-only rules, and compares values and ticks against handwritten references.
-  If setup reports a fingerprint mismatch, check that `hs-pbt/` is at the pinned revision
-  and rebuild `MemoristANT:lib` in the Stack project running the tests.
+- **Runtime-free checks**: `sh scripts/validate.sh` runs formatting, source limits, HLint, shell
+  checks, policy tests, a warning-clean Cabal build, and runtime-free tests without `hs-pbt/`
+  (see [source-check policy](docs/source-policy.md)).
+- **Reference and integration suites**: Build `hs-pbt/` with `stack build MemoristANT:lib`, then
+  run the Stack suites via `scripts/stack-test.sh`:
 
 ```sh
-sh scripts/stack-test.sh  # passing references + infrastructure
-sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="--known-failures"
-sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="--list-reference-cases"
-sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="anf-scoped-renaming:test/cases/anf-scoped-renaming/Renamed.hs"
+sh scripts/stack-test.sh  # passing reference cases + infrastructure
+sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="double"
+sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="--all-references"
+sh scripts/stack-test.sh --stack-yaml integration/stack.yaml cost-translate-integration
 ```
 
-`scripts/stack-test.sh` writes full output to a temporary log and prints its path even on
-success; open that log to read the `--list-reference-cases` inventory. Use `--all-references`
-to include passing cases and the [known-failure catalog](test/ReferenceSelection.hs), or pass
-a group (such as `double`) or `<group>:<source>` selector.
+`scripts/stack-test.sh` writes full output to a temporary log and prints its path. Pass
+`--known-failures`, `--list-reference-cases`, or `<group>:<source>` to filter or inspect cases
+([known-failure catalog](test/ReferenceSelection.hs)). If setup reports a runtime fingerprint
+mismatch, verify `hs-pbt/` matches the pinned revision and rebuild `MemoristANT:lib` ([runtime contract](docs/runtime.md)).
 
 ## License
 
-Licensed under the [MIT License](LICENSE). The external `hs-pbt/` submodule remains subject
-to its own license.
+Licensed under the [MIT License](LICENSE); `hs-pbt/` remains under its own license.
 
 ## AI Usage Declaration
 
