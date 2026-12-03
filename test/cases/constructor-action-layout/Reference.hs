@@ -1,7 +1,7 @@
 module Generated
     ( NestedT(..), PacketT(..), sampleM, shallowM, deepM, longListM, branchM
-    , computedFieldM, siblingArgumentsM, scopedFieldM, alternatingShortM, alternatingLongM, functionalFieldM
-    , negateShortM, negateLongM, scalarShortM, scalarLongM
+    , mixedM, unstampedM, computedFieldM, siblingArgumentsM, scopedFieldM, alternatingShortM, alternatingLongM, functionalFieldM
+    , negateShortM, negateLongM, queueFieldM, scalarShortM, scalarLongM, selectorFieldM
     ) where
 
 import qualified Memorist.Data.List as L
@@ -41,6 +41,27 @@ shallowM x = M.tick >> nest 1 (spine [x, x])
 deepM x = M.tick >> nest 5 (spine [x, x])
 longListM x = M.tick >> nest 1 (spine (replicate 6 x))
 
+mixedM :: M.Th Int -> M.MemoristM (PacketT Int)
+mixedM x = do
+    M.tick
+    stamp <- M.lazy (pure 7)
+    pure (PacketT stamp x)
+
+selectorFieldM :: M.Th Int -> M.MemoristM (M.MaybeT Int)
+selectorFieldM x = do
+    M.tick
+    M.JustT <$> M.lazy (do
+        packet <- M.lazy (pure (PacketT x x))
+        M.tick
+        PacketT stamp _ <- M.force packet
+        M.force stamp)
+
+unstampedM :: M.Th Int -> M.MemoristM (PacketT Int)
+unstampedM x = do
+    M.tick
+    missing <- M.lazy (pure (error "source missing record field"))
+    pure (PacketT missing x)
+
 branchM :: M.Th (M.MaybeT a) -> M.Th a -> M.MemoristM (PacketT (M.PairT Int (L.ListT a)))
 branchM option outer = do
     M.tick
@@ -77,6 +98,16 @@ computedFieldM x = do
         M.tick
         pure (M.PairT tag doubled)
     pure (M.PairT incremented labelled)
+
+queueFieldM :: M.Th Int -> M.Th Int -> M.Th Int -> M.MemoristM (M.MaybeT (M.PairT Int Int))
+queueFieldM x front rear = do
+    M.tick
+    M.JustT <$> M.lazy (M.PairT x <$> M.lazy checked)
+  where
+    checked = do
+        batch <- M.lazy (pure (front, rear))
+        M.tick -- check
+        M.force batch >>= M.force . snd
 
 siblingArgumentsM :: M.Th Int -> M.Th Int -> M.MemoristM Int
 siblingArgumentsM x y = do

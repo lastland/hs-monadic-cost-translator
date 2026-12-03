@@ -3,6 +3,7 @@ module Cost.Translate.Output.Expressions
     , app
     , call
     , ret
+    , applicative
     , integer
     , overLit
     , string
@@ -48,6 +49,10 @@ call = app . v
 
 ret :: Expr -> Expr
 ret x = call "pure" [x]
+
+applicative :: Expr -> [Expr] -> Expr
+applicative f [] = ret f
+applicative f (x : xs) = foldl (op "<*>") (op "<$>" f x) xs
 
 typeApp :: Expr -> Ty -> Expr
 typeApp expression ty =

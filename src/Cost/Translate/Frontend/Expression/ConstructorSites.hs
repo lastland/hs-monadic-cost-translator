@@ -2,7 +2,7 @@ module Cost.Translate.Frontend.Expression.ConstructorSites
     ( Lookup (..)
     , Site (..)
     , constructorSite
-    , constructionKeys
+    , fieldActionKeys
     , fieldActionKey
     ) where
 
@@ -55,13 +55,10 @@ constructorSite lookupCon expr = case unLoc expr of
             guard (length args == count)
             fields con args
 
-constructionKeys :: Lookup -> Expression -> [String]
-constructionKeys lookupCon expr = case constructorSite lookupCon expr of
-    Just (Fields _ fields) ->
-        constructorActionKey (argumentKey expr) : computed (catMaybes fields)
-    Just (Cells xs) ->
-        [constructorActionKey key | (key, _) <- listCellKeys expr xs]
-            ++ computed xs
+fieldActionKeys :: Lookup -> Expression -> [String]
+fieldActionKeys lookupCon expr = case constructorSite lookupCon expr of
+    Just (Fields _ fields) -> computed (catMaybes fields)
+    Just (Cells xs) -> computed xs
     _ -> []
     where
         computed = map fieldActionKey . filter candidate

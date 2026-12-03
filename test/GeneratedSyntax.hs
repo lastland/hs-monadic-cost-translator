@@ -1,7 +1,8 @@
 -- | Views of the published, parsed Haskell used by the structural checks.
 module GeneratedSyntax
     ( Expr, Binding, generatedBindings, collectAst, bareExpression, expressionVariable
-    , patternVariable, named, application, arguments, oneRhs, valueBinding, terminalExpression
+    , patternVariable, named, application, arguments, unary, applicativeFields
+    , oneRhs, valueBinding, terminalExpression
     ) where
 
 import Control.Monad (guard)
@@ -74,6 +75,21 @@ arguments name expression = do
     actual <- expressionVariable head'
     guard (named name actual)
     pure args
+
+unary :: String -> Expr -> Maybe Expr
+unary name expr = do
+    [arg] <- arguments name expr
+    pure arg
+
+-- Separate leading reused thunks (already applied to the constructor) from
+-- field preparations. Keep each operand intact, including its prerequisites.
+applicativeFields :: String -> Expr -> Maybe ([Expr], [Expr])
+applicativeFields con = go []
+  where
+    go rest e
+        | Just [f, x] <- arguments "<*>" e = go (x : rest) f
+        | Just [f, x] <- arguments "<$>" e = (,x : rest) <$> arguments con f
+        | otherwise = Nothing
 
 oneRhs :: Binding -> Maybe Expr
 oneRhs match = case m_grhss match of

@@ -193,6 +193,9 @@ type Views = M.PairT (PacketT Bool) (PacketT Int)
 payloadM :: M.Th Int -> M.MemoristM Views
 payloadM = sharedPacket (pure . (+ 1))
 
+payloadCallM :: M.Th Int -> M.MemoristM Views
+payloadCallM = sharedPacket (\n -> M.lazy (pure (n + 1)) >>= workM)
+
 payloadWorkM :: M.Th Int -> M.Th Int -> M.MemoristM Views
 payloadWorkM x y = sharedPacket (\n -> M.tick >> (double . (n +) <$> M.force y)) x
 

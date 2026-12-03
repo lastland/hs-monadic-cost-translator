@@ -5,7 +5,7 @@ import Control.Monad (replicateM)
 import qualified Example as Source
 import qualified Generated as G
 import qualified Memorist.Memorist as M
-import ReferenceSupport (Sample(..), Probe, scalarSource, snapshot)
+import ReferenceSupport (Sample(..), Probe, failure, scalarSource, snapshot)
 
 type Views = M.PairT (G.PacketT Int) (G.PacketT Bool)
 
@@ -24,6 +24,12 @@ paid n = do
     input <- M.lazy (M.tick >> pure ())
     count <- M.lazy (M.tick >> pure n)
     generic input count
+
+fieldCall :: Bool -> Int -> M.MemoristM Views
+fieldCall flag n = do
+    test <- M.lazy (M.tick >> pure flag)
+    count <- M.lazy (M.tick >> pure n)
+    G.fieldViewsM test count
 
 sourceRoots :: Int -> Int
 sourceRoots n = let (a,b) = Source.views () n in root a + root b
@@ -129,6 +135,23 @@ probes =
         (a,b) <- generic input count >>= names
         (c,d) <- generic input count >>= names
         pure (a == b && c == d && distinct a && distinct c && all (`notElem` c) a)
+    , failure "applied-field/packet-root-demands-flag" $ \s ->
+        fieldCall (error "field flag") (number s) >>= roots
+    ] ++
+    [ scalarSource ("applied-field/" ++ show flag ++ "/" ++ show demand) (const expected) $ \s -> do
+        result <- fieldCall flag (number s)
+        if demand then optionals result else roots result
+    | flag <- [False, True], demand <- [False, True]
+    , let (a,b) = Source.fieldViews flag 0
+          observe :: Source.Packet a -> Int
+          observe (Source.Packet _ optional)
+              | demand = case optional of Nothing -> 0; Just _ -> 1
+              | otherwise = 1
+          expected = observe a + observe b
+    ] ++
+    [ snapshot ("applied-field/" ++ show flag ++ "/forced-optional-full-run") $ \s ->
+        M.runM (fieldCall flag (number s) >>= optionals) M.nzero
+    | flag <- [False, True]
     ]
 
 distinct :: Eq a => [a] -> Bool

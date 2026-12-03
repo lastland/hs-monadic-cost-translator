@@ -8,7 +8,7 @@ import Cost.Translate.Callable (expressions, spine)
 import Cost.Translate.Frontend.Allocation
 import Cost.Translate.Frontend.Expression.ConstructorSites
     ( Lookup
-    , constructionKeys
+    , fieldActionKeys
     )
 import Cost.Translate.Frontend.Match.Paths
 import Cost.Translate.Frontend.Strict (strictBindNames)
@@ -70,12 +70,12 @@ planNames datatypes globalNames layouts lookupCon specialized syntax =
         (parameters, afterParameters) =
             assignParameters locals afterLocals (concatMap parametersFor binds)
         exprs = expressions syntax
-        sites = concatMap (expressionSites layouts) exprs
+        sites = concatMap expressionSites exprs
         (arguments, afterArguments) = assignArguments afterParameters sites
         (actions, afterActions) =
             assignActions afterArguments Map.empty Map.empty $
                 sourceActions exprs syntax
-                    ++ concatMap (constructionKeys lookupCon) exprs
+                    ++ concatMap (fieldActionKeys lookupCon) exprs
         roots = patternRoots syntax
         fieldKeys = nub (concatMap (uncurry (plannedFieldKeys layouts)) roots)
         (fields, afterFields) = assignFields afterActions fieldKeys
@@ -149,20 +149,10 @@ parametersFor (L _ (FunBind _ name matches)) =
     ]
 parametersFor _ = []
 
-expressionSites :: Map.Map Name [Name] -> LHsExpr GhcRn -> [(String, Int)]
-expressionSites layouts expression = case unLoc expression of
+expressionSites :: LHsExpr GhcRn -> [(String, Int)]
+expressionSites expression = case unLoc expression of
     HsApp {} -> [(key, length (snd (spine expression)))]
     OpApp {} -> [(key, 2)]
-    ExplicitTuple _ arguments _ -> [(key, length arguments)]
-    RecordCon _ name fields ->
-        let count =
-                maybe
-                    (length (rec_flds fields))
-                    length
-                    (Map.lookup (unLoc name) layouts)
-         in [(key, count)]
-    ExplicitList _ elements ->
-        [(cell, 2) | (cell, _) <- listCellKeys expression elements]
     _ -> []
     where
         key = argumentKey expression

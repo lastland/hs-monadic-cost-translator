@@ -6,7 +6,7 @@ module Cost.Translate.Frontend.Expression.Thunks
     , scopedAnnotation
     , suspendArgument
     , lazyArguments
-    , returnConstructor
+    , lazyThunk
     , failureExpr
     , tick
     , unsupportedExpression
@@ -134,14 +134,14 @@ scopedAnnotation env expression = case unLoc expression of
 
 suspendArgument :: String -> O.Expr -> ([O.Stmt], O.Expr)
 suspendArgument name action =
-    ([O.bind name (O.call "M.lazy" [action])], O.v name)
+    ([O.bind name (lazyThunk action)], O.v name)
+
+lazyThunk :: O.Expr -> O.Expr
+lazyThunk action = O.call "M.lazy" [action]
 
 lazyArguments :: [([O.Stmt], O.Expr)] -> ([O.Expr] -> O.Expr) -> O.Expr
 lazyArguments arguments finish =
     O.doE (concatMap fst arguments) (finish (map snd arguments))
-
-returnConstructor :: String -> [O.Expr] -> O.Expr
-returnConstructor con names = O.ret (O.call con names)
 
 failureExpr :: String -> O.Expr
 failureExpr message = O.call "error" [O.string message]

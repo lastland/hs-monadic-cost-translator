@@ -57,8 +57,8 @@ emitRepr c =
     O.val "reprM" [patternFor (sourceCon c) (fieldNames c)] $
         withWitnesses
             (reprWitnesses c)
-            ( applicative
-                (targetCon c)
+            ( O.applicative
+                (O.v (targetCon c))
                 [O.call "M.lazy" [O.call "M.reprM" [O.v x]] | x <- fieldNames c]
             )
 

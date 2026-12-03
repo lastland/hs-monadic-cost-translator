@@ -227,6 +227,15 @@ fmap (\(x, rest) -> (x, Q.potential rest)) result  -- Just (1, 0)
 
 This version uses ordinary lazy lists and returns `Maybe (a, Batched a)`. The [strict batched queue](../hs-pbt/src/Memorist/Example/Queue/Batched.hs) uses a strict list representation, and the [banker's queue](../hs-pbt/src/Memorist/Example/Queue/Bankers.hs) uses strict length fields. Both representations are outside the supported subset. The [Memorist examples](../hs-pbt/src/Memorist/Example/) also provide queue trace generators, QuickCheck cost experiments, and explicit tick/force demos for the handwritten runtime.
 
+In [`dequeueM`](BatchedLazyM.hs), the pair reuses the dequeued element's thunk.
+Its second field suspends the call to `checkM`, including the allocation of
+that call's queue argument. Reading just the element therefore does not
+allocate the argument or inspect the remaining queue.
+
+Here the allocation feeds only the final argument, so the field can use
+`>>= checkM`. A short binding can also stay inside the field when the call
+uses the thunk elsewhere; in that case the translator keeps the named `do` binding.
+
 ### `Datatypes.hs`
 
 `Datatypes.hs` defines `Tree`, the non-regular datatype `Nested`, and the infinite
@@ -248,10 +257,12 @@ totalCheck = fromPure1 totalM (5 :: Int)
 | `growM` at `5` under `NodeD (Need 5) Skip Skip` | — | `1` |
 | `sampleM` | `7` | `1` |
 
-In [`sampleM`](DatatypesM.hs), the local `let` bindings name the actions that
-build `More (End [7, 8, 9])`. Each parent calls `M.lazy` on its child action,
-so Memorist names the child thunk under that parent. `readNestedM` needs only
-the first list cell and its head; it never forces the tail `[8, 9]`.
+In [`sampleM`](DatatypesM.hs), `L.ConsT <$> M.lazy … <*> M.lazy …` builds a
+list cell by allocating its head thunk, then its tail thunk. The nested
+constructors in `More (End [7, 8, 9])` follow the same pattern: each child
+allocation stays inside its parent's `M.lazy`. Allocating a thunk does not
+evaluate it. `readNestedM` needs only the first list cell and its head; it
+never forces the tail `[8, 9]`.
 
 From the repository root, `make -C examples check-datatypes-sample` regenerates
 this example and checks the full `M.runM sampleM` result from zero and a nested

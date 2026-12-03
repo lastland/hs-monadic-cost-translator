@@ -84,6 +84,7 @@ singleProjectedProducer owner = case traverse (root [] False) inputs of
             _ -> Nothing
     -- Each alias contributes one reference in its definition. Exactly one
     -- other use of the producer or any alias may remain: the actual suspension.
+    -- Count expression references, so inline applicative allocations count too.
     usedOnce producer =
         let family = producer : [alias | (alias, _) <- aliases, alias /= producer,
                                  origin [] alias == Just producer]
@@ -121,7 +122,8 @@ references owner = [unLoc name | HsVar _ name <- collectAst owner :: [HsExpr Ghc
 checkActionAliases :: FilePath -> IO ()
 checkActionAliases file = do
     select <- generatedBindings file
-    forM_ [("oneAllocation", True), ("extraAllocation", False), ("distinctViews", False)] $ \(target, expected) -> do
+    forM_ [("oneAllocation", True), ("extraAllocation", False), ("distinctViews", False),
+           ("applicativeDuplicate", False)] $ \(target, expected) -> do
         actual <- singleProjectedProducer <$> select target
         unless (actual == expected) (fail ("captured-key sharing alias control: " ++ target))
 

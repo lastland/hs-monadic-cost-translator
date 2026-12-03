@@ -13,8 +13,12 @@ import Control.Monad (guard, zipWithM)
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Datatypes (renderType)
 import Cost.Translate.Frontend.Environment
+import Cost.Translate.Frontend.Expression.Arguments (matchInlineableShortBind)
 import Cost.Translate.Frontend.Expression.Conditions (underCondition)
-import Cost.Translate.Frontend.Expression.Thunks (reuseThunk, suspendArgument)
+import Cost.Translate.Frontend.Expression.Thunks
+    ( lazyThunk
+    , reuseThunk
+    )
 import Cost.Translate.Frontend.LocalValues (bodyTypeRenamings, usedNames)
 import Cost.Translate.Frontend.NamePlan (NamePlan (..))
 import Cost.Translate.Frontend.Resolve (resolvedConstructor)
@@ -30,6 +34,7 @@ import Cost.Translate.Sharing (nativeSharing, renameAllocation, sharingType)
 import Cost.Translate.Sharing.Schema (planNativeSchemas)
 import Cost.Translate.Sharing.Structural (phantomBranches)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import GHC
 import GHC.Core.DataCon (dataConInstOrigArgTys)
@@ -326,6 +331,20 @@ payloadView ty thunk =
 instantiatePayload :: O.Expr
 instantiatePayload = O.lam [O.p "payload"] (O.v "payload")
 
+data PayloadOperand = Reuse String O.Expr | Allocate String O.Expr O.Expr
+
+assemblePayload :: O.Ty -> O.Expr -> [PayloadOperand] -> O.Expr
+assemblePayload ty con [] = O.app (typedOperation "pure" ty) [con]
+assemblePayload ty con (Reuse _ thunk : rest) =
+    assemblePayload ty (O.app con [thunk]) rest
+assemblePayload _ con fields =
+    O.applicative quantifiedConstructor actions
+    where
+        (patterns, actions, views) = unzip3 (map operand fields)
+        quantifiedConstructor = O.lam patterns (O.app con views)
+        operand (Reuse name thunk) = (O.p name, O.ret thunk, O.v name)
+        operand (Allocate name action view) = (O.p name, action, view)
+
 emitPayload ::
     (Env -> String -> LHsExpr GhcRn -> Either String ([O.Stmt], O.Expr)) ->
     (Env -> LHsExpr GhcRn -> Either String O.Expr) ->
@@ -334,8 +353,11 @@ emitPayload ::
     Either String O.Expr
 emitPayload prepare emit env payload@(Payload _ _ _ body) = case body of
     ProducerCall worker name expression -> do
-        (statements, thunk) <- field (name, Ordinary expression)
-        pure (O.doE statements (O.call worker [thunk]))
+        operand <- ordinary id name expression
+        pure $ case operand of
+            Reuse _ thunk -> O.call worker [thunk]
+            Allocate slot action view ->
+                O.doE [O.bind slot action] (O.call worker [view])
     ApplicationPayload target name argument -> do
         ty <- payloadType env argument
         action <- render env argument
@@ -350,26 +372,21 @@ emitPayload prepare emit env payload@(Payload _ _ _ body) = case body of
     ConstructorPayload con fields -> do
         ty <- payloadType env payload
         arguments <- mapM field fields
-        pure
-            ( O.doE
-                (concatMap fst arguments)
-                ( O.app
-                    (typedOperation "pure" ty)
-                    [O.call con (map snd arguments)]
-                )
-            )
+        pure (assemblePayload ty (O.v con) arguments)
     where
         render = emitPayload prepare emit
-        field (name, Ordinary expression) = case reuseThunk env expression of
-            Just thunk -> pure ([], thunk)
-            Nothing -> suspendArgument name <$> emit env expression
+        ordinary transform name expression = case reuseThunk env expression of
+            Just thunk -> pure (Reuse name thunk)
+            Nothing -> do
+                action <- emit env expression
+                pure (Allocate name (lazyThunk (transform action)) (O.v name))
+        compact action = fromMaybe action (matchInlineableShortBind action)
+        field (name, Ordinary expression) = ordinary compact name expression
         field (name, Generalized nested) = do
             ty <- payloadType env nested
             action <- render env nested
-            pure
-                ( [O.bind name (suspendPayload ty action)]
-                , payloadView ty (O.v name)
-                )
+            let view = payloadView ty (O.v name)
+            pure (Allocate name (suspendPayload ty (compact action)) view)
 
 allocatePayload ::
     (Payload -> Either String O.Expr) ->

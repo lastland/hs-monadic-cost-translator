@@ -208,8 +208,7 @@ runningProductsM xs
 singletonM :: forall (a :: Type). M.Th a -> M.MemoristM (L.ListT a)
 singletonM x
   = do (M.tick :: M.MemoristM ())
-       arg1 <- M.lazy (pure L.NilT)
-       pure (L.ConsT x arg1)
+       L.ConsT x <$> M.lazy (pure L.NilT)
 
 concatMapSingletonM ::
   forall (a :: Type). M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
@@ -241,9 +240,7 @@ appendM arg0 ys
        matched' <- M.force arg0
        case matched' of
          L.NilT -> M.force ys
-         L.ConsT x xs
-           -> do arg1 <- M.lazy (appendM xs ys)
-                 pure (L.ConsT x arg1)
+         L.ConsT x xs -> L.ConsT x <$> M.lazy (appendM xs ys)
 
 reverseNaiveM ::
   forall (a :: Type). M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
@@ -253,11 +250,8 @@ reverseNaiveM arg0
        case matched' of
          L.NilT -> pure L.NilT
          L.ConsT x xs
-           -> do let build0
-                       = do arg4 <- M.lazy (pure L.NilT)
-                            pure (L.ConsT x arg4)
-                 arg0' <- M.lazy (reverseNaiveM xs)
-                 arg1 <- M.lazy build0
+           -> do arg0' <- M.lazy (reverseNaiveM xs)
+                 arg1 <- M.lazy (L.ConsT x <$> M.lazy (pure L.NilT))
                  appendM arg0' arg1
 
 concatRightM ::
@@ -300,9 +294,10 @@ takeM n arg0
               case matched' of
                 L.NilT -> pure L.NilT
                 L.ConsT x xs
-                  -> do arg4 <- M.lazy (pure (nValue - (1 :: Int)))
-                        arg3 <- M.lazy (takeM arg4 xs)
-                        pure (L.ConsT x arg3)
+                  -> L.ConsT x
+                       <$>
+                         (do arg4 <- M.lazy (pure (nValue - (1 :: Int)))
+                             M.lazy (takeM arg4 xs))
 
 runningProductsPrefixM ::
   M.Th Int -> M.Th (L.ListT Integer) -> M.MemoristM (L.ListT Integer)
@@ -314,8 +309,7 @@ runningProductsPrefixM n xs
 repeatM :: forall (a :: Type). M.Th a -> M.MemoristM (L.ListT a)
 repeatM x
   = do (M.tick :: M.MemoristM ())
-       arg1 <- M.lazy (repeatM x)
-       pure (L.ConsT x arg1)
+       L.ConsT x <$> M.lazy (repeatM x)
 
 replicateM ::
   forall (a :: Type). M.Th Int -> M.Th a -> M.MemoristM (L.ListT a)
@@ -340,15 +334,15 @@ streamM ::
   forall (t :: Type). Num t => M.Th t -> M.MemoristM (L.ListT t)
 streamM n
   = do (M.tick :: M.MemoristM ())
-       let compute0
-             = do arg2 <- M.lazy
-                            (do arg4 <- M.lazy (pure 1)
-                                nValue <- M.force n
-                                rhs <- M.force arg4
-                                pure (nValue + rhs))
-                  streamM arg2
-       arg1 <- M.lazy compute0
-       pure (L.ConsT n arg1)
+       (let
+          compute0
+            = do arg2 <- M.lazy
+                           (do arg4 <- M.lazy (pure 1)
+                               nValue <- M.force n
+                               rhs <- M.force arg4
+                               pure (nValue + rhs))
+                 streamM arg2
+        in L.ConsT n <$> M.lazy compute0)
 
 observeM :: forall (a :: Type). Num a => M.Th a -> M.MemoristM a
 observeM n
@@ -385,12 +379,10 @@ alwaysM x
 filteredM :: forall (a :: Type). M.Th a -> M.MemoristM a
 filteredM x
   = do (M.tick :: M.MemoristM ())
-       let build0
-             = do arg4 <- M.lazy (pure (error "source undefined"))
-                  pure (L.ConsT x arg4)
        arg0 <- M.lazy
                  (do arg1 <- M.lazy (pure alwaysM)
-                     arg2 <- M.lazy build0
+                     arg2 <- M.lazy
+                               (L.ConsT x <$> M.lazy (pure (error "source undefined")))
                      ML.filterM arg1 arg2)
        ML.headM arg0
 
@@ -401,8 +393,7 @@ condM n
                         M.MemoristM Bool) ::
                        M.MemoristM Bool)
        if condition then
-           do arg1 <- M.lazy (pure L.NilT)
-              pure (L.ConsT n arg1)
+           L.ConsT n <$> M.lazy (pure L.NilT)
        else
            pure L.NilT
 
@@ -427,30 +418,21 @@ summedFromLeftM ::
   forall (a :: Type). Num a => M.Th a -> M.MemoristM a
 summedFromLeftM x
   = do (M.tick :: M.MemoristM ())
-       let build1
-             = do arg6 <- M.lazy (pure L.NilT)
-                  pure (L.ConsT x arg6)
-           build0
-             = do arg4 <- M.lazy build1
-                  pure (L.ConsT x arg4)
        arg0 <- M.lazy (pure addM)
        arg1 <- M.lazy (pure 0)
-       arg2 <- M.lazy build0
+       arg2 <- M.lazy
+                 (L.ConsT x <$> M.lazy (L.ConsT x <$> M.lazy (pure L.NilT)))
        foldlT arg0 arg1 arg2
 
 zippedM :: forall (a :: Type). Num a => M.Th a -> M.MemoristM a
 zippedM x
   = do (M.tick :: M.MemoristM ())
-       let build0
-             = do arg5 <- M.lazy (pure (error "source undefined"))
-                  pure (L.ConsT x arg5)
-           build1
-             = do arg7 <- M.lazy (pure (error "source undefined"))
-                  pure (L.ConsT x arg7)
        arg0 <- M.lazy
                  (do arg1 <- M.lazy (pure addM)
-                     arg2 <- M.lazy build0
-                     arg3 <- M.lazy build1
+                     arg2 <- M.lazy
+                               (L.ConsT x <$> M.lazy (pure (error "source undefined")))
+                     arg3 <- M.lazy
+                               (L.ConsT x <$> M.lazy (pure (error "source undefined")))
                      ML.zipWithM arg1 arg2 arg3)
        ML.headM arg0
 

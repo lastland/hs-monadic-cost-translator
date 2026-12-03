@@ -210,11 +210,9 @@ mergeM xs ys
                                          -> do xValue <- M.force x
                                                yValue <- M.force y
                                                if xValue <= yValue then
-                                                   do arg3 <- M.lazy (mergeM xt ys)
-                                                      pure (L.ConsT x arg3)
+                                                   L.ConsT x <$> M.lazy (mergeM xt ys)
                                                else
-                                                   do arg7 <- M.lazy (mergeM xs yt)
-                                                      pure (L.ConsT y arg7)
+                                                   L.ConsT y <$> M.lazy (mergeM xs yt)
                                        _ -> error "source pattern match failure"
                              _ -> error "source pattern match failure"
 
@@ -231,9 +229,8 @@ mergePairsM arg0
            -> do matched'' <- M.force field1
                  case matched'' of
                    L.ConsT ys rest
-                     -> do arg0' <- M.lazy (mergeM xs ys)
-                           arg1 <- M.lazy (mergePairsM rest)
-                           pure (L.ConsT arg0' arg1)
+                     -> (L.ConsT <$> M.lazy (mergeM xs ys))
+                          <*> M.lazy (mergePairsM rest)
                    _ -> nextEquation0
          _ -> nextEquation0
 
@@ -262,12 +259,8 @@ splitM arg0
        case matched' of
          L.NilT -> pure L.NilT
          L.ConsT x xs
-           -> do let build1
-                       = do arg3 <- M.lazy (pure L.NilT)
-                            pure (L.ConsT x arg3)
-                 arg0' <- M.lazy build1
-                 arg1 <- M.lazy (splitM xs)
-                 pure (L.ConsT arg0' arg1)
+           -> (L.ConsT <$> M.lazy (L.ConsT x <$> M.lazy (pure L.NilT)))
+                <*> M.lazy (splitM xs)
 
 mergeSortM ::
   forall (a :: Type).

@@ -29,6 +29,7 @@ data-files:
     test/generated-construction/*.hs
     test/runtime-allocator/*.hs
     test/captured-key-controls/*.hs
+    test/constructor-layout-controls/*.hs
 extra-source-files:
     .githooks/pre-commit
     .hlint.yaml
@@ -36,7 +37,6 @@ extra-source-files:
     fourmolu.yaml
     docs/source-policy.md
     docs/runtime.md
-    examples/VALIDATION.md
     scripts/stack-compiler.yaml
     scripts/*.sh
     scripts/*.py

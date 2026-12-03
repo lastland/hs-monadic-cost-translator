@@ -16,6 +16,19 @@ longList x = More (End [x, x, x, x, x, x])
 
 data Packet a = Packet { stamp :: Int, contents :: a }
 
+-- A fresh first field, followed by a reused field in declaration order.
+mixed :: Int -> Packet Int
+mixed x = Packet { contents = x, stamp = 7 }
+
+selectorField :: Int -> Maybe Int
+selectorField x = Just (stamp (Packet x x))
+
+signedSelectorField :: Int -> Maybe Int
+signedSelectorField x = Just (stamp (Packet x x) :: Int)
+
+unstamped :: Int -> Packet Int
+unstamped x = Packet { contents = x }
+
 bad :: a -> a
 bad _ = error "demanded first cell"
 
@@ -32,6 +45,14 @@ tagged tag value = (tag, value)
 
 computedField :: Num a => a -> (a, (Int, a))
 computedField x = (x + 1, tagged 7 (x + x))
+
+data Batched = Batched Int Int
+
+check :: Batched -> Int
+check (Batched _ rear) = rear
+
+queueField :: Int -> Int -> Int -> Maybe (Int, Int)
+queueField x front rear = Just (x, check (Batched front rear))
 
 readSiblings :: [Int] -> [Int] -> Int
 readSiblings [x] (y : _) = x - y

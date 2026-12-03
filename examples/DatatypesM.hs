@@ -500,25 +500,21 @@ readNestedM arg0
 
 sampleM :: M.MemoristM Integer
 sampleM
-  = do let build4
-             = do arg7 <- M.lazy (pure (9 :: Integer))
-                  arg8 <- M.lazy (pure L.NilT)
-                  pure (L.ConsT arg7 arg8)
-           build3
-             = do arg5 <- M.lazy (pure (8 :: Integer))
-                  arg6 <- M.lazy build4
-                  pure (L.ConsT arg5 arg6)
-           build2
-             = do arg3 <- M.lazy (pure (7 :: Integer))
-                  arg4 <- M.lazy build3
-                  pure (L.ConsT arg3 arg4)
-           build1
-             = do arg2 <- M.lazy build2
-                  pure (EndT arg2)
-           build0
-             = do arg1 <- M.lazy build1
-                  pure (MoreT arg1)
-       arg0 <- M.lazy build0
+  = do arg0 <- M.lazy
+                 (MoreT
+                    <$>
+                      M.lazy
+                        (EndT
+                           <$>
+                             M.lazy
+                               ((L.ConsT <$> M.lazy (pure (7 :: Integer)))
+                                  <*>
+                                    M.lazy
+                                      ((L.ConsT <$> M.lazy (pure (8 :: Integer)))
+                                         <*>
+                                           M.lazy
+                                             ((L.ConsT <$> M.lazy (pure (9 :: Integer)))
+                                                <*> M.lazy (pure L.NilT))))))
        readNestedM arg0
 
 treeSumM ::
@@ -542,11 +538,8 @@ treeSumM arg0
 totalM :: forall (t :: Type). Num t => M.Th t -> M.MemoristM t
 totalM x
   = do (M.tick :: M.MemoristM ())
-       let build0
-             = do arg2 <- M.lazy (pure LeafT)
-                  arg3 <- M.lazy (pure LeafT)
-                  pure (NodeT x arg2 arg3)
-       arg0 <- M.lazy build0
+       arg0 <- M.lazy
+                 ((NodeT x <$> M.lazy (pure LeafT)) <*> M.lazy (pure LeafT))
        treeSumM arg0
 
 deepM :: forall (t :: Type). Num t => M.Th t -> M.MemoristM t
@@ -557,21 +550,16 @@ deepM x
                   xValue <- M.force x
                   rhs <- M.force arg8
                   pure (xValue + rhs)
-           build1
-             = do arg4 <- M.lazy compute0
-                  arg5 <- M.lazy (pure LeafT)
-                  arg6 <- M.lazy (pure LeafT)
-                  pure (NodeT arg4 arg5 arg6)
-           build0
-             = do arg2 <- M.lazy build1
-                  arg3 <- M.lazy (pure LeafT)
-                  pure (NodeT x arg2 arg3)
-       arg0 <- M.lazy build0
+       arg0 <- M.lazy
+                 ((NodeT x
+                     <$>
+                       M.lazy
+                         (((NodeT <$> M.lazy compute0) <*> M.lazy (pure LeafT))
+                            <*> M.lazy (pure LeafT)))
+                    <*> M.lazy (pure LeafT))
        treeSumM arg0
 
 growM :: forall (t :: Type). M.Th t -> M.MemoristM (TreeT t)
 growM x
   = do (M.tick :: M.MemoristM ())
-       arg1 <- M.lazy (growM x)
-       arg2 <- M.lazy (growM x)
-       pure (NodeT x arg1 arg2)
+       (NodeT x <$> M.lazy (growM x)) <*> M.lazy (growM x)

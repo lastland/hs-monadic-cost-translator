@@ -292,11 +292,11 @@ chooseM arg0
 orderedM :: M.Th Int -> M.MemoristM Int
 orderedM x
   = do (M.tick :: M.MemoristM ())
-       let build0
-             = do arg2 <- M.lazy
-                            (pure (error "source undefined") :: M.MemoristM (L.ListT Int))
-                  pure (L.ConsT (x :: M.Th Int) arg2)
-       arg0 <- M.lazy build0
+       arg0 <- M.lazy
+                 (L.ConsT (x :: M.Th Int)
+                    <$>
+                      M.lazy
+                        (pure (error "source undefined") :: M.MemoristM (L.ListT Int)))
        chooseM arg0
 
 repeatedM :: M.Th (L.ListT Int) -> M.MemoristM Int

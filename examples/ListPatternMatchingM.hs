@@ -200,9 +200,10 @@ takeM n xs
               case matched' of
                 L.NilT -> pure L.NilT
                 L.ConsT y ys
-                  -> do arg4 <- M.lazy (pure (nValue - (1 :: Int)))
-                        arg3 <- M.lazy (takeM arg4 ys)
-                        pure (L.ConsT y arg3)
+                  -> L.ConsT y
+                       <$>
+                         (do arg4 <- M.lazy (pure (nValue - (1 :: Int)))
+                             M.lazy (takeM arg4 ys))
        else
            pure L.NilT
 
@@ -224,9 +225,8 @@ zip'M arg0 arg1
                  case matched'''''' of
                    L.NilT -> pure L.NilT
                    L.ConsT b' bs
-                     -> do arg0' <- M.lazy (pure (M.PairT a' b'))
-                           arg1' <- M.lazy (zip'M as bs)
-                           pure (L.ConsT arg0' arg1')
+                     -> (L.ConsT <$> M.lazy (pure (M.PairT a' b')))
+                          <*> M.lazy (zip'M as bs)
 
 zipM ::
   forall (a :: Type) (b :: Type).
@@ -246,9 +246,8 @@ zipM arg0 arg1
                                -> do matched'''' <- M.force arg1
                                      case matched'''' of
                                        L.ConsT b' bs
-                                         -> do arg0' <- M.lazy (pure (M.PairT a' b'))
-                                               arg1' <- M.lazy (zipM as bs)
-                                               pure (L.ConsT arg0' arg1')
+                                         -> (L.ConsT <$> M.lazy (pure (M.PairT a' b')))
+                                              <*> M.lazy (zipM as bs)
                                        _ -> error "source pattern match failure"
                              _ -> error "source pattern match failure"
 
