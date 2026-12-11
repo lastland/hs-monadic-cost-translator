@@ -79,8 +79,8 @@ moduleImports ::
     Set.Set OccName ->
     [Section] ->
     [LImportDecl GhcPs]
-moduleImports source exports reserved sections =
-    [preludeImport exports reserved declarations]
+moduleImports source exports hidden sections =
+    [preludeImport exports hidden declarations]
         ++ [O.importD "Data.Kind" Nothing | "Type" `Set.member` unqualified]
         ++ [O.importD "Data.Proxy" Nothing | "Proxy" `Set.member` unqualified]
         ++ concat

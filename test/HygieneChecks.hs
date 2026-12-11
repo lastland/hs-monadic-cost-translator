@@ -252,15 +252,13 @@ inventorySharing =
     , "            shared = ((15 `quot` 3, count), (id, []))"
     , "        in hygieneSelect key shared shared"
     , "  in helper seed"
-    , "hygieneNativeSelect :: k -> ((k, Int), (t, [Bool])) -> ((k, Int), (t, [Bool])) -> (Int, Int)"
-    , "hygieneNativeSelect _ ((_,x),_) ((_,y),_) = (x,y)"
-    , "hygieneNativeViews :: forall a t. Integral a => a -> t -> Int -> (Int, Int)"
-    , "hygieneNativeViews seed id count ="
+    , "hygieneScopedViews :: forall a t. Integral a => a -> t -> Int -> (Int, Int)"
+    , "hygieneScopedViews seed id count ="
     , "  let go :: forall z. z -> (Int,Int)"
     , "      go _ ="
     , "        let shared :: ((a,Int),(t,[Bool]))"
     , "            shared = ((15 `quot` 3,count),(id,[]))"
-    , "        in hygieneNativeSelect seed shared shared"
+    , "        in hygieneSelect seed shared shared"
     , "  in if count == 0 then go True else go 'c'"
     ]
 
@@ -517,7 +515,7 @@ sharingNames root = specimen root "sharing" $ \source output ->
               , "    pair <- G." ++ translated varName "M" name ++ " a b n"
               , "    case pair of M.PairT x y -> (+) <$> M.force x <*> M.force y) 3"
               ]
-            | name <- ["hygieneViews", "hygieneNativeViews"], value <- [0, 6 :: Int]])
+            | name <- ["hygieneViews", "hygieneScopedViews"], value <- [0, 6 :: Int]])
     )
 
 runProcess :: ExternalDiagnostic -> FilePath -> String -> FilePath -> [String] -> IO ()

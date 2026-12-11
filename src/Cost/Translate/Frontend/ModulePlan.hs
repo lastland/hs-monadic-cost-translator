@@ -53,7 +53,7 @@ moduleEnvironment datatypes types evidence group =
                 )
                 types
                 expressionTypes
-                (certifiedScalars evidence)
+                (closedScalarTypes evidence)
                 Map.empty
                 False
                 []

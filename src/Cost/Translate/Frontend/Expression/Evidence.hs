@@ -15,7 +15,7 @@ import GHC.Tc.Utils.TcType (tcSplitSigmaTy)
 
 data ExpressionEvidence = ExpressionEvidence
     { occurrenceTypes :: Map.Map SourceKey Type
-    , certifiedScalars :: Map.Map SourceKey Type
+    , closedScalarTypes :: Map.Map SourceKey Type
     }
 
 checkedExpressions ::
