@@ -1,4 +1,4 @@
-module Cost.Translate.Frontend.Emit (emitBind, renderPayload) where
+module Cost.Translate.Frontend.Emit (emitBind) where
 
 import Control.Monad (unless, void)
 import Cost.Translate.Builtins (ValueBuiltin (ErrorValue), builtinValue)
@@ -12,15 +12,11 @@ import Cost.Translate.Frontend.Gates
 import Cost.Translate.Frontend.LocalValues
 import Cost.Translate.Frontend.Match.Facts (inheritScalars)
 import Cost.Translate.Frontend.Match.Fallback (withFallback)
-import Cost.Translate.Frontend.NamePlan (NamePlan (..))
 import Cost.Translate.Frontend.Patterns
-import Cost.Translate.Frontend.Polymorphic
 import Cost.Translate.Frontend.Resolve
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Output qualified as O
-import Cost.Translate.Sharing (sharingPaths, useTypes)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust)
 import GHC
 import GHC.Data.Bag (bagToList)
 import GHC.Types.Basic (RecFlag (..))
@@ -186,83 +182,17 @@ emitLocalValue ::
     Either String O.Expr
 emitLocalValue signatures scope binding name match done = do
     checkLocalAliases scope match
-    let source = unLoc name
-        n = localName scope source
-        bindingType = Map.lookup source (inferredBindings scope)
-        remaining = withLocalThunk scope binding source bindingType (O.v n) done
-        payload =
-            bindingType >>= (\ty -> constructorPayload scope source ty match)
-    case (nativeAlias scope bindingType match, payload) of
-        (Just thunk, _) -> do
-            rest <- remaining
-            let alias = typedDeclarations signatures scope source
-            pure (O.letE (alias (O.val n [] thunk)) rest)
-        (_, Just plan)
-            | let instances = plannedSpecializations (namePlan scope)
-            , Map.notMember (unLoc name) instances -> do
-                continuation <- remaining
-                allocatePayload
-                    (renderPayload scope)
-                    scope
-                    (unLoc name)
-                    plan
-                    continuation
-        _ -> emitOrdinaryLocalValue signatures scope binding name match done
-
-emitOrdinaryLocalValue ::
-    Map.Map Name O.Ty ->
-    Env ->
-    LHsBind GhcRn ->
-    LocatedN Name ->
-    Match GhcRn (LHsExpr GhcRn) ->
-    (Env -> Either String O.Expr) ->
-    Either String O.Expr
-emitOrdinaryLocalValue signatures scope binding name match done = do
     action <- emitMatchBody scope match $ \_ build ->
         build (failureExpr "source guard failure")
     let source = unLoc name
         n = localName scope source
         bindingType = Map.lookup source (inferredBindings scope)
-    case Map.lookup source (plannedSpecializations (namePlan scope)) of
-        Just instantiations -> do
-            let thunks =
-                    [ (ty, O.v target)
-                    | (specialization, target) <- instantiations
-                    , ty <- useTypes specialization
-                    ]
-            continuation <-
-                done (insertEnv source (SpecializedThunks thunks) scope)
-            allocateSpecialized
-                signatures
-                scope
-                name
-                action
-                bindingType
-                instantiations
-                continuation
-        Nothing -> do
-            paths <-
-                locatedAt (getLocA name) $
-                    maybe (Right Nothing) sharingPaths bindingType
-            let reference
-                    | isJust paths = O.call n [O.tuple []]
-                    | otherwise = O.v n
-            let withThunk = withLocalThunk scope binding source bindingType
-            continuation <- withThunk reference done
-            let producer =
-                    bindingType
-                        >>= phantomAllocation signatures scope source action
-                allocate = case producer of
-                    Just bind -> pure . bind
-                    Nothing ->
-                        allocateShared
-                            signatures
-                            scope
-                            name
-                            action
-                            bindingType
-                            paths
-            allocate continuation
+        allocation = lazyThunk action
+        annotated = case Map.lookup source signatures of
+            Just signature -> O.ann allocation (O.tc "M.MemoristM" [signature])
+            Nothing -> allocation
+    continuation <- withLocalThunk scope binding source bindingType (O.v n) done
+    pure (O.doE [O.bind n annotated] continuation)
 
 emitExpr :: Env -> LHsExpr GhcRn -> Either String O.Expr
 emitExpr env located
@@ -291,9 +221,6 @@ emitExpr env located = case unLoc located of
     HsApp {} -> emitApplication env located
     OpApp _ lhs operator rhs -> emitOperator env located operator [lhs, rhs]
     _ -> unsupportedExpression located
-
-renderPayload :: Env -> Payload -> Either String O.Expr
-renderPayload = emitPayload emitThunk emitExpr
 
 emitApplication :: Env -> LHsExpr GhcRn -> Either String O.Expr
 emitApplication env located = case unLoc fun of

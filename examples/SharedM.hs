@@ -17,7 +17,7 @@ import Prelude as UnqualifiedPrelude
 import qualified Memorist.Memorist as M
 import qualified Prelude
 
--- ==== Common: sharing and scalar support ====
+-- ==== Common: scalar support ====
 
 class Scalar a
 

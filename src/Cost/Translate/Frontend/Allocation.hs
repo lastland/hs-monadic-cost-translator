@@ -6,7 +6,6 @@ module Cost.Translate.Frontend.Allocation
     , assignFields
     , assignPrimed
     , assignBindingNames
-    , assignSpecializations
     , freshPrimed
     , simpleIdentifier
     , fixedReservedNames
@@ -14,7 +13,6 @@ module Cost.Translate.Frontend.Allocation
 
 import Cost.Translate.Names (reservedNames)
 import Data.Char (isAlpha, isAlphaNum)
-import Data.List (mapAccumL)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import GHC (Name)
@@ -129,26 +127,6 @@ assignBindingNames suffix locals = go Map.empty
             go (Map.insert source name assigned) (Set.insert name used) sources
             where
                 name = freshPrimed used (sourceBase locals source ++ suffix)
-
-assignSpecializations ::
-    Map.Map Name String ->
-    Set.Set String ->
-    [(Name, [a])] ->
-    (Map.Map Name [(a, String)], Set.Set String)
-assignSpecializations locals = go Map.empty
-    where
-        go assigned used [] = (assigned, used)
-        go assigned used ((source, types) : rest) =
-            go (Map.insert source names assigned) used' rest
-            where
-                indexed = zip [0 :: Int ..] types
-                (used', names) = mapAccumL allocate used indexed
-                allocate occupied (index, ty) =
-                    let name =
-                            freshPrimed
-                                occupied
-                                (sourceBase locals source ++ show index)
-                     in (Set.insert name occupied, (ty, name))
 
 freshNumbered :: Set.Set String -> String -> Int -> (String, Int)
 freshNumbered used prefix number =

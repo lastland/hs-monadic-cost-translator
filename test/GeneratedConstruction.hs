@@ -8,7 +8,6 @@ import ConstructionOrigin (originReferences)
 import ConstructionStockMetadata (checkTHStockMetadata)
 import Data.Foldable (toList)
 import Data.List (isInfixOf, isPrefixOf, stripPrefix)
-import ConstructionAllocation (checkPhantomAllocation)
 import ConstructionAst (collectAst, pretty)
 import ConstructionEvidence (collectEvidence, checkEvidence, methodNames)
 import ConstructionScalarComparison (scalarComparisonFacts)
@@ -18,7 +17,7 @@ import ConstructionOperandTransfers (ordinaryOperandTransfers)
 import ConstructionQuickCheckTypes (checkedHome)
 import ConstructionQuickCheckUses (quickCheckPackage, quickCheckResult, quickCheckUses)
 import ConstructionRoles (quickCheckRoles, homeDemandTypes, supportRoles, demandShrinkMethods, supportValues)
-import ConstructionRuntime (resolveExport, resolveValue, runtime)
+import ConstructionRuntime (resolveExport, runtime)
 import ConstructionSyntax (checkCompilerOptions, checkParsedSyntax, checkSyntax)
 import ConstructionViews (coreViewNames, viewSupport)
 import GeneratedFunctions (parseHaskellModule)
@@ -27,13 +26,13 @@ import GHC
     ( ClsInstDecl(..), GRHS(..), GRHSs(..), GhcPs, HsBindLR(FunBind), HsDecl(..)
     , HsModule(..), HsType(..), InstDecl(ClsInstD), LHsBind, LPat, Match(..), MatchGroup(..), Pat(BangPat)
     , Ghc, GhcLink(NoLink), LoadHowMuch(LoadAllTargets), ModSummary(..), SuccessFlag(..), TyThing(AnId)
-    , backend, findModule, getLocA, getModSummary, getName, idType, lookupName, mkModule, mkModuleName, moduleUnit
+    , backend, getLocA, getModSummary, getName, idType, lookupName, mkModuleName
     , getSessionDynFlags, guessTarget, importPaths, mgModSummaries, ml_hs_file
     , coreModule, desugarModule, load, noBackend, parseModule, depanal
     , runGhc, setSessionDynFlags, setTargets, typecheckModule
-    , tm_renamed_source, unLoc, ghcLink
+    , unLoc, ghcLink
     )
-import GHC.Builtin.Names (integralClassName, numClassName)
+import GHC.Builtin.Names (numClassName)
 import GHC.Core.Predicate (getClassPredTys_maybe)
 import GHC.Core.Type (getTyVar_maybe)
 import GHC.Data.FastString (mkFastString)
@@ -54,7 +53,7 @@ import GHC.Types.SrcLoc
     , isRealSubspanOf, mkRealSrcLoc, mkRealSrcSpan, noLoc, srcSpanEndCol, srcSpanStartLine
     )
 import Paths_cost_translate (getDataFileName)
-import System.FilePath ((</>), takeBaseName, takeDirectory)
+import System.FilePath ((</>), takeDirectory)
 import System.Directory (canonicalizePath, copyFile, getTemporaryDirectory)
 import System.Exit (ExitCode(..))
 import System.IO.Error (ioeGetErrorString)
@@ -396,7 +395,6 @@ checkGeneratedConstructionSpecimens = do
         [(15, unknown "DemandScalarShadow.same"), (17, unknown "DemandScalarShadow.render")]
     rejectsAt "DemandScalarForged.hs" [(11, external "GHC.Internal.Unsafe.Coerce.unsafeCoerce"), (14, demandEq)]
     checksGeneratedDemandMethods
-    checksPhantomProducer
     rejectsAt "BoxedAction.hs" [(13, forbidden tval)]
     accepts "BoxedActionControl.hs"
     rejectsAt "ActionContainer.hs" [(16, forbidden tval), (25, forbidden tval), (34, forbidden tval)]
@@ -404,10 +402,6 @@ checkGeneratedConstructionSpecimens = do
     -- unrestricted Eq, whose methods still need concrete scalar evidence.
     rejectsAt "ActionFieldEvidence.hs" [(10, selected "GHC.Classes.==: unknown concrete scalar instance")]
     checksImplicitForcing
-    checkIntegralContext ("constrained-local-disjoint-scoped" </> "ClosedIntegral.hs")
-    checkIntegralContext ("constrained-local-superclass-scoped" </> "AtIntegralOwner.hs")
-    checkIntegralContext ("inferred-owner-residual" </> "Example.hs")
-    checkIntegralContext ("inferred-owner-residual" </> "UnrelatedShadow.hs")
     accepts "NestedPatternConsumption.hs"
     mixed "NestedPatternOrdinary.hs"
         [LocalBinding (TopBinding owner) "observed" | owner <- ["independentFunction", "unitWithHelper"]] "NestedPatternOrdinary.hs"
@@ -970,50 +964,6 @@ checkGeneratedConstructionSpecimens = do
                 fail ("visible Eq/Ord bodies must remain checked:\n" ++ reports)
             cleanDefinitions reports output [TopBinding "same"]
         putStrLn "PASS: caller scalar comparisons / exact six selectors, nominal root marker, matching evidence and seven-type universe"
-    checkIntegralContext fixture = do
-        let label = takeBaseName fixture
-        (_, _, output) <- completeArtifact label fixture
-        signature <- withLoadedGenerated output $ \summary -> do
-            checked <- parseModule summary >>= typecheckModule
-            Just (group, _, _, _, _) <- pure (tm_renamed_source checked)
-            root <- findModule (mkModuleName "Memorist.Memorist") (Just (mkFastString "MemoristANT"))
-            let core = mkModule (moduleUnit root) (mkModuleName "Memorist.Base.Core")
-            evaluators <- mapM (resolveValue core) ["eval", "eval1", "value"]
-            case filter (`elem` collectAst group) evaluators of
-                [] -> pure ()
-                found -> fail (output ++ ": native sharing must not reference the runtime evaluator: " ++ unwords (map pretty found))
-            name <- resolveExport (ms_mod summary) "viewsM"
-            Just (AnId binder) <- lookupName name
-            pure (idType binder)
-        case tcSplitSigmaTy signature of
-            ([a], [predicate], _) | Just (cls, [argument]) <- getClassPredTys_maybe predicate,
-                getName cls == integralClassName, getTyVar_maybe argument == Just a ->
-                    putStrLn ("PASS: " ++ label ++ " / exported viewsM requires only Integral a")
-            _ -> fail (output ++ ": exported viewsM must require only Integral a; found " ++ pretty signature)
-    checksPhantomProducer = do
-        (directory, input, output) <- completeArtifact "phantom producer" ("polymorphic-phantom-producer" </> "Example.hs")
-        diagnostics <- constructionReports output
-        withLoadedGenerated output $ \summary ->
-            parseModule summary >>= typecheckModule >>= checkPhantomAllocation
-        cleanDefinitions (unlines diagnostics) output (map TopBinding ["viewsM", "inferredM", "makeM", "workM", "mapThunk"])
-        mutant <- createTempDirectory directory "discarded-pair-"
-        copyFile input (mutant </> "Example.hs")
-        text <- readFile output
-        let original = "in Prelude.pure (M.PairT shared shared)"
-            replacement = "in do { _ <- Prelude.pure (M.PairT shared shared); first <- M.lazy (M.force shared); second <- M.lazy (M.force shared); Prelude.pure (M.PairT first second) }"
-            mutate line = case stripPrefix original (dropWhile (== ' ') line) of
-                Just suffix -> takeWhile (== ' ') line ++ replacement ++ suffix
-                Nothing -> line
-            changed = map mutate (lines text)
-            broken = mutant </> "Generated.hs"
-        unless (length (filter id (zipWith (/=) (lines text) changed)) == 2) $
-            fail "phantom allocation mutant must replace both returned shared pairs"
-        writeFile broken (unlines changed)
-        typechecks broken
-        expectAssertionFailure "viewsM must suspend one producer invocation" $
-            withLoadedGenerated broken $ \summary ->
-                parseModule summary >>= typecheckModule >>= checkPhantomAllocation
-        putStrLn "PASS: phantom producer / one suspended invocation, checked view, original constructor and fields"
     checksCompleteBox = do
         (directory, input, output) <- completeArtifact "Box" ("datatype-only-conversion" </> "Example.hs")
         definitions <- definitionSpans <$> parseHaskellModule output

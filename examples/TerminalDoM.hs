@@ -27,8 +27,8 @@ annotatedM c x y
             if condition0 then
                 (M.force x :: M.MemoristM a)
             else
-                do savedanchor <- M.lazy (M.force y)
-                   (let saved = savedanchor in M.force saved)) ::
+                do saved <- M.lazy (M.force y)
+                   M.force saved) ::
           M.MemoristM a)
 
 badM :: forall (a :: Type). M.Th a -> M.MemoristM a
@@ -66,7 +66,6 @@ ignoredFailureM c x
 localM :: M.Th Bool -> M.Th Int -> M.Th Int -> M.MemoristM Int
 localM c x y
   = do (M.tick :: M.MemoristM ())
-       savedanchor <- M.lazy (workM (x :: M.Th Int))
-       let saved = savedanchor
+       saved <- M.lazy (workM (x :: M.Th Int))
        arg3 <- M.lazy (workM (y :: M.Th Int))
        chooseM (c :: M.Th Bool) (saved :: M.Th Int) arg3

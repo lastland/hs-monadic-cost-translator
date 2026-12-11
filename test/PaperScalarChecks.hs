@@ -6,7 +6,7 @@ import Data.List (unsnoc)
 import Data.Maybe (isNothing)
 import GHC
     ( ExprLStmt, GhcPs, HsConDetails(..), HsDoFlavour(..), HsExpr(..), HsLocalBindsLR(..)
-    , HsOverLit(..), HsType(..), HsValBindsLR(..)
+    , HsOverLit(..), HsValBindsLR(..)
     , LPat, Match(..), MatchGroup(..), OverLitVal(..), Pat(..), SrcSpan, StmtLR(..)
     , getLocA, unLoc
     )
@@ -38,11 +38,7 @@ checkPaperScalarOutput binding = do
         pure $ case failedGuard equation of
             Left reason -> Left (name ++ ": " ++ reason)
             ok -> ok
-    let addition = Call "pure" [Call "+" [Use "scalar", Number 1]]
-        call = Call ">>=" [Call "M.lazy" [addition], Call "workM" []]
-    payloads <- forM [("payloadM", addition), ("payloadCallM", call)] $ \(name, field) ->
-        payloadBranch name addition field <$> binding name
-    unless (null (lefts (payloads ++ guards ++ results))) (fail (unlines (lefts (payloads ++ guards ++ results))))
+    unless (null (lefts (guards ++ results))) (fail (unlines (lefts (guards ++ results))))
     counts <- forM ["afterAndM", "afterOrM", "nestedAndM", "bangNextM", "literalM", "inspectM"] $ \name -> do
         equation <- binding name
         pure $ case (m_pats equation, oneRhs equation) of
@@ -143,40 +139,6 @@ failedGuard equation = case (m_pats equation, oneRhs equation >>= block) of
             match scope (Call ">" [Use "scalar", Number 0]) predicate
             match scope (Call "pure" [Call "-" [Use "scalar", Number 1]]) fallback
     _ -> Left "expected a scalar bind followed by the guard test"
-
--- Inspect the action of the rank-polymorphic root suspension. The ordinary
--- field must suspend the addition or the whole call inside the selected branch.
-payloadBranch :: String -> Shape -> Shape -> Binding -> Either String ()
-payloadBranch name addition field equation = case (m_pats equation, oneRhs equation) of
-    ([p], Just body)
-        | Just x <- patternVariable p
-        , [action] <- [action | HsApp _ f action <- collectAst body,
-                maybe False (named "M.lazy") (expressionVariable f),
-                not (null [() | HsForAllTy{} <- collectAst f :: [HsType GhcPs]]),
-                Just (_, final) <- [block action], HsIf{} <- [bareExpression final]]
-        , Just ([s], final) <- block action
-        , BindStmt _ binder force <- unLoc s, Just v <- patternVariable binder
-        , HsIf _ cond yes _ <- bareExpression final
-        , Just [mapped, generalized] <- arguments "<*>" yes
-        , Just [build, ordinary] <- arguments "<$>" mapped
-        , HsLam{} <- bareExpression build
-        , Just ordinaryAction <- unary "M.lazy" ordinary
-        , Just absent <- unary "M.lazy" generalized -> do
-            let scope = [(x, "input"), (v, "scalar")]
-            match scope (Call "M.force" [Use "input"]) force
-            match scope (Call ">" [Use "scalar", Number 0]) cond
-            match scope field ordinaryAction
-            match scope (Call "pure" [Call "M.NothingT" []]) absent
-            let sites = [() | HsApp _ f arg <- collectAst body,
-                        maybe False (named "M.force") (expressionVariable f),
-                        expressionVariable arg == Just x]
-                adds = [() | HsApp _ f arg <- collectAst yes,
-                        maybe False (named "M.lazy") (expressionVariable f),
-                        Right () <- [match scope addition arg]]
-            unless (length sites == 1 && length adds == 1) $
-                Left (name ++ ": expected one input force and one suspended scalar addition; got " ++
-                      show (length sites, length adds))
-    _ -> Left (name ++ ": expected a guard in the polymorphic root suspension")
 
 checkEquation :: [String] -> Shape -> Binding -> Either String ()
 checkEquation roles shape equation = case (bindPatterns roles (m_pats equation), oneRhs equation) of

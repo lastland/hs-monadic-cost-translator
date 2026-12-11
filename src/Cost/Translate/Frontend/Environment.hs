@@ -33,7 +33,6 @@ import GHC.Types.Name.Reader (rdrNameOcc)
 
 data Binding
     = Thunk O.Expr
-    | SpecializedThunks [(Type, O.Expr)]
     | Function String Int
     | Adapter O.Expr Int
     | Constructor String Int [Name]
@@ -49,12 +48,9 @@ data Env = Env
     , probingMatchExit :: Bool
     , scalarAliases :: [(Type, Set.Set Name)]
     , sourceDatatypes :: [TyCon]
-    , reflectiveBindings :: Set.Set Name
     , singleConstructors :: Set.Set String
     , namePlan :: NamePlan
     , strictWhnfValues :: Set.Set Name
-    , scopedTypeVariables :: Map.Map Name [Name]
-    , producerCalls :: Map.Map Name String
     }
 
 lookupEnv :: Name -> Env -> Maybe Binding
@@ -145,7 +141,6 @@ occupiedNames env =
               | binding <- Map.elems (envBindings env)
               , expression <- case binding of
                     Thunk thunk -> [thunk]
-                    SpecializedThunks thunks -> map snd thunks
                     _ -> []
               , name <- collect expression :: [RdrName]
               ]
@@ -154,7 +149,6 @@ occupiedNames env =
                    , simpleIdentifier name
                    ]
                 ++ plannedTemporaryNames (namePlan env)
-                ++ Map.elems (producerCalls env)
             )
 
 actionName :: Env -> String -> SrcSpan -> String

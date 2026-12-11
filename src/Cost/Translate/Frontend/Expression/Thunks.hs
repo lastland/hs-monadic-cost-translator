@@ -59,14 +59,13 @@ emitLiteral env located literal =
 
 emitVariable :: Env -> LHsExpr GhcRn -> Name -> Either String O.Expr
 emitVariable env located name =
-    annotate <$> case resolveAt env located name of
+    annotate <$> case resolve env name of
         Just (Thunk thunk) -> Right (O.call "M.force" [thunk])
         Just (Function fn 0) -> Right (O.v fn)
         Just (Function fn _) -> Right (O.ret (O.v fn))
         Just (Adapter fn _) -> Right (O.ret fn)
         Just (Constructor con 0 _) -> Right (O.ret (O.v con))
         Just Constructor {} -> unsupportedExpression located
-        Just SpecializedThunks {} -> unsupportedExpression located
         Just (LiteralFailure message) -> Right (O.ret (failureExpr message))
         Nothing
             | builtinValue name == Just UnitValue ->
@@ -108,7 +107,7 @@ annotateAction env expr signature =
 reuseThunk :: Env -> LHsExpr GhcRn -> Maybe O.Expr
 reuseThunk env expression = case unLoc expression of
     HsVar _ name
-        | Just (Thunk thunk) <- resolveAt env expression (unLoc name) ->
+        | Just (Thunk thunk) <- resolve env (unLoc name) ->
             Just (annotateExpression env "M.Th" False expression thunk)
     HsPar _ nested -> reuseThunk env nested
     ExprWithTySig _ nested signature ->

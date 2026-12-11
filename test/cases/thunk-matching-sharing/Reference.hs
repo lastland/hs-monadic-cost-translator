@@ -4,7 +4,7 @@
 -- Handwritten call-by-need semantics for Example.hs. The cache is specialized
 -- to the two numeric dictionaries observed by Case, not keyed by emitted names.
 module Generated
-    ( polyCaseM, polyGuardM, localPolyCaseM, localPolyGuardM, sameCaseM
+    ( polyCaseM, polyGuardM, sameCaseM
     , sameGuardM, differentM, scopedCaseM, scopedGuardM, localScopedM
     , wideBoolM, wideIntM, wideIntegerM, ignoredConcreteM, ignoredScopedM
     , ignoredDefaultM, ignoredLocalScopedM, defaultedCaseM, defaultedGuardM
@@ -85,22 +85,6 @@ polyGuardWith bindings _ = do
     M.tick
     let matched = topEmpty bindings
     pure (M.PairT matched matched)
-
-localPolyCaseM :: M.Th a -> M.MemoristM (M.PairT (L.ListT Int) (L.ListT Bool))
-localPolyCaseM argument = do
-    M.tick
-    anchor <- M.lazy (pure ())
-    let local :: forall b. M.Th (L.ListT b)
-        local = atAnchor anchor (emptyValue argument)
-    pure (M.PairT local local)
-
-localPolyGuardM :: M.Th a -> M.MemoristM (M.PairT (L.ListT Int) (L.ListT Bool))
-localPolyGuardM argument = do
-    M.tick
-    anchor <- M.lazy (pure ())
-    let local :: forall b. M.Th (L.ListT b)
-        local = atAnchor anchor (emptyValue argument)
-    pure (M.PairT local local)
 
 class Num a => NumericCache a where
     sharedNumeric :: Bindings -> M.Th a

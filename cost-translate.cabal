@@ -28,8 +28,8 @@ data-files:
     test/generated-functions/*.sh
     test/generated-construction/*.hs
     test/runtime-allocator/*.hs
-    test/captured-key-controls/*.hs
     test/constructor-layout-controls/*.hs
+    test/local-value-controls/*.hs
 extra-source-files:
     .githooks/pre-commit
     .hlint.yaml
@@ -47,7 +47,6 @@ extra-source-files:
     test/CommentPolicy.hs
     test/OutputAstProbe.hs
     test/RuntimeFilterGate.hs
-    test/RuntimePolymorphicSharingGate.hs
     test/RuntimeHigherKindedGate.hs
 
 common settings
@@ -90,7 +89,6 @@ library translator-internal
         Cost.Translate.Frontend.ModulePlan
         Cost.Translate.Frontend.NamePlan
         Cost.Translate.Frontend.Patterns
-        Cost.Translate.Frontend.Polymorphic
         Cost.Translate.Frontend.Prepare
         Cost.Translate.Frontend.Prune
         Cost.Translate.Frontend.Resolve
@@ -120,26 +118,9 @@ library translator-internal
         Cost.Translate.Kinds.Mapping
         Cost.Translate.Kinds.Requirements
         Cost.Translate.Kinds.Support
-        Cost.Translate.Sharing
-        Cost.Translate.Sharing.Keys
-        Cost.Translate.Sharing.Native
-        Cost.Translate.Sharing.NativeSupport
-        Cost.Translate.Sharing.Paths
-        Cost.Translate.Sharing.Producer
-        Cost.Translate.Sharing.Projection
-        Cost.Translate.Sharing.Reflected
-        Cost.Translate.Sharing.ReflectionTypes
-        Cost.Translate.Sharing.Residual
-        Cost.Translate.Sharing.Schema
-        Cost.Translate.Sharing.Specialization
-        Cost.Translate.Sharing.Structural
-        Cost.Translate.Sharing.Support
         Cost.Translate.Callable
         Cost.Translate.Diagnostic
         Cost.Translate.Typed
-        Cost.Translate.Specialize
-        Cost.Translate.Specialize.Analysis
-        Cost.Translate.Specialize.Selection
         Cost.Translate.Output
         Cost.Translate.Output.Ast
         Cost.Translate.Output.Binders
@@ -190,11 +171,11 @@ test-suite cost-translate-test
                      GeneratedChecks
                      GeneratedModules
                      HygieneChecks
+                     LocalValueChecks
                      BuiltinChecks
                      BuiltinHarness
                      BuiltinCharChecks
                      GeneratedConstruction
-                     ConstructionAllocation
                      ConstructionArithmetic
                      ConstructionScalarComparison
                      ConstructionLocalInstances
@@ -226,8 +207,6 @@ test-suite cost-translate-test
                      GeneratedFunctions
                      ReferencePolicy
                       ReferenceRunner
-                      ProducerSharing
-                      CapturedKeySharing
                      ScalarComparisonChecks
                      RuntimeAllocator
                      Paths_cost_translate

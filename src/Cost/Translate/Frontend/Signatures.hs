@@ -1,7 +1,6 @@
 module Cost.Translate.Frontend.Signatures
     ( translatedSignatureUsing
     , translatedSignatureAs
-    , translatedSignatureAsUsing
     , monadicType
     , thunkType
     ) where
@@ -11,54 +10,33 @@ import Cost.Translate.Builtins (ClassBuiltin (..), builtinClass)
 import Cost.Translate.Datatypes.Types (renderType)
 import Cost.Translate.Kinds (renderBinder)
 import Cost.Translate.Output qualified as O
-import Cost.Translate.Sharing (constrainedVariables, sharingType)
-import Data.Map.Strict qualified as Map
 import GHC
 import GHC.Core.TyCo.Rep (scaledThing)
-import GHC.Core.Type (isPredTy, splitFunTys, splitTyConApp_maybe)
-import GHC.Types.Name (getOccString)
+import GHC.Core.Type
+    ( isPredTy
+    , splitForAllTyVars
+    , splitFunTys
+    , splitTyConApp_maybe
+    )
 import GHC.Utils.Outputable (ppr, showSDocUnsafe)
 
 translatedSignatureUsing ::
-    Bool -> Bool -> [TyCon] -> Int -> Type -> Either String O.Ty
-translatedSignatureUsing reflected factory datatypes count =
-    translatedSignatureAs reflected wrapResult datatypes count
+    [TyCon] -> Int -> Type -> Either String O.Ty
+translatedSignatureUsing datatypes count =
+    translatedSignatureAs wrapResult datatypes count
     where
         wrapResult resultType
-            | count == 0 = O.arrows [O.t "()" | factory] (thunkType resultType)
+            | count == 0 = thunkType resultType
             | otherwise = monadicType resultType
 
 translatedSignatureAs ::
-    Bool -> (O.Ty -> O.Ty) -> [TyCon] -> Int -> Type -> Either String O.Ty
-translatedSignatureAs = translatedSignatureAsUsing Map.empty
-
-translatedSignatureAsUsing ::
-    Map.Map Name String ->
-    Bool ->
-    (O.Ty -> O.Ty) ->
-    [TyCon] ->
-    Int ->
-    Type ->
-    Either String O.Ty
-translatedSignatureAsUsing names reflected wrap datatypes count ty = do
-    let (vars, body) = sharingType names ty
+    (O.Ty -> O.Ty) -> [TyCon] -> Int -> Type -> Either String O.Ty
+translatedSignatureAs wrap datatypes count ty = do
+    let (vars, body) = splitForAllTyVars ty
         (scaledArgs, result) = splitFunTys body
         (constraints, args) = span isPredTy (map scaledThing scaledArgs)
     quantified <- mapM (renderBinder datatypes) vars
-    sourceConstraints <- concat <$> mapM translatedConstraint constraints
-    let renderedConstraints =
-            sourceConstraints
-                ++ [ O.tc
-                        "Reflection.Typeable"
-                        [O.t variable]
-                   | reflected
-                   , v <- constrainedVariables ty
-                   , let variable =
-                            Map.findWithDefault
-                                (getOccString v)
-                                (getName v)
-                                names
-                   ]
+    renderedConstraints <- concat <$> mapM translatedConstraint constraints
     unless
         (length args == count)
         (Left "function-valued result has no validated calling convention")

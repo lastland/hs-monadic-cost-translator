@@ -3,7 +3,7 @@
 The cost-monadic translator translates a single pure Haskell module into an
 instrumented module targeting the Memorist cost-semantics runtime
 (`MemoristANT`). The translated module makes sharing and evaluation explicit:
-every ordinary datatype field and locally shared value becomes a named thunk (`Th`),
+every ordinary datatype field and monomorphic local value binding becomes a named thunk (`Th`),
 execution runs inside the cost monad (`MemoristM`), and every source-function
 invocation charges one tick. The translator also generates representation
 types, demand types, conversion instances, and QuickCheck generators for
@@ -16,9 +16,9 @@ The glossary is organized by area. Each area keeps its own ubiquitous language.
 
 - **Pipeline → Validation**: The pipeline invokes semantic gates to reject unsupported source constructs and check scalar comparisons before emitting candidate ASTs.
 - **Pipeline → Codegen**: The pipeline coordinates AST emission through codegen builders and invokes the pretty-printer to render candidate source text.
-- **Validation → Datatypes & Sharing**: Type evidence recovered during validation informs datatype representations and determines whether value sharing requires type reflection.
-- **Datatypes ↔ Sharing**: Representation datatypes wrap fields in explicit thunks managed by sharing combinators; demand generators construct demand trees that mirror thunk structures.
-- **Codegen → Datatypes, Sharing, & Validation**: Codegen provides the underlying structural builders (`Cost.Translate.Output`) that construct AST nodes for datatypes, sharing primitives, and validation assertions.
+- **Validation → Datatypes & Sharing**: Semantic gates enforce the monomorphic local value boundary before lowering, while recovered type evidence informs datatype representations, expression annotations, and closed-scalar reuse.
+- **Datatypes ↔ Sharing**: Representation datatypes wrap constructor fields in explicit thunks (`M.Th`); demand generators construct demand trees that mirror those thunk structures.
+- **Codegen → Datatypes, Sharing, & Validation**: Codegen provides the underlying structural builders (`Cost.Translate.Output`) that construct AST nodes for datatypes, thunk allocations, and validation support declarations.
 
 ## Pipeline
 
@@ -98,36 +98,25 @@ _Avoid_: Monadic Foldable, list adapter
 
 ## Sharing
 
-The domain governing explicit thunk allocation, call-by-need preservation, polymorphic and dictionary-keyed thunk reuse, module-level value actions, and calling convention validation.
+The domain governing explicit thunk allocation, call-by-need preservation, monomorphic local sharing, module-level value actions, and calling convention validation.
 
 ### Language
 
 **Call-by-Need Preservation**:
-The property ensuring that lazy value bindings and captured expressions evaluate at most once per execution instance, matching Haskell runtime sharing behavior.
+The property ensuring that supported lazy value bindings and captured expressions evaluate at most once per execution instance, matching Haskell runtime sharing behavior.
 _Avoid_: Lazy caching, memoization
 
 **Thunk Allocation**:
-The creation of an explicit named thunk (`M.Th`) wrapping a suspended computation, retaining its identity across multiple references.
+The creation of an explicit named thunk (`M.Th`) via `M.lazy` wrapping a suspended computation, retaining its identity across repeated references to the same source binder.
 _Avoid_: Suspension creation, delayed evaluation
 
-**Unconstrained Sharing**:
-Reuse of one locally shared value across all unconstrained type instantiations.
-_Avoid_: Monomorphic sharing, static sharing
+**Local Value Binding**:
+A zero-arity `let` or `where` binding (`x = e` or `!x = e`) inside an expression or function body.
+_Avoid_: Local CAF
 
-**Dictionary-Sensitive Sharing**:
-Reuse of a local value when the type arguments determining its dictionaries
-agree, with distinct thunks for different dictionary specializations. Closed
-scalar uses can be resolved during translation rather than through runtime keys.
-_Avoid_: Constrained sharing, class-keyed caching
-
-**Structural Type Key**:
-A legacy sharing helper's integer sequence encoding qualified type constructors,
-kind arguments, and applications. Native lowering does not use this key.
-_Avoid_: Type hash, string key
-
-**Negative Delimiters**:
-Negative integer markers (`-1` and `-2`) inserted into thunk name ancestry to ensure structural type keys remain prefix-free and isolated from ordinary allocator names.
-_Avoid_: Namespace separators, key prefixes
+**Monomorphic Local Sharing**:
+Reuse of one thunk for a non-recursive local value binding whose inferred type has no local quantified variables or predicates. The computation may use outer type variables and constraints. Repeated references to one binder reuse its `M.lazy` thunk; separate local alias bindings allocate their own thunks, and strict locals force to WHNF before continuing.
+_Avoid_: Polymorphic local sharing, dictionary-sensitive sharing, thunk specialization
 
 **Bindings Record**:
 A private environment used by handwritten references to model shared global
@@ -145,7 +134,7 @@ The domain enforcing semantic constraints, inspecting desugared Core for scalar 
 ### Language
 
 **Semantic Gate**:
-A pre-generation check that inspects source declarations, exports, or Core structures and aborts translation with a source-located diagnostic when encountering an unsupported construct.
+A pre-generation check that inspects source declarations, local value bindings, exports, or Core structures and aborts translation with a source-located diagnostic when encountering an unsupported construct.
 _Avoid_: Syntax validator, safety filter
 
 **Scalar Comparison Gate**:
@@ -187,7 +176,7 @@ A standardized comment header inserted around declaration blocks in the rendered
 _Avoid_: Divider, section header
 
 **Extension Tier**:
-A graduated set of language extension pragmas (`basicExtensions`, `polymorphicExtensions`, `reflectionExtensions`, `requiredExtensions`) enabled selectively according to module features.
+A graduated set of language extension pragmas (`basicExtensions`, `polymorphicExtensions`, `requiredExtensions`) enabled selectively according to module features.
 _Avoid_: Extension list, pragma set
 
 **Layout Invariants**:

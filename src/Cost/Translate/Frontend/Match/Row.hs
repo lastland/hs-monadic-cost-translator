@@ -128,13 +128,9 @@ incomingNames :: Env -> [(O.Expr, a)] -> Set.Set String
 incomingNames env patterns =
     Set.unions
         ( occupiedNames env
-            : Set.fromList (Map.elems bindings)
+            : Set.fromList (plannedBindingNames (namePlan env))
             : map (usedNames . fst) patterns
         )
-    where
-        plan = namePlan env
-        bindings = Map.intersection (plannedLocals plan) (plannedBodies plan)
-
 prepareBranch ::
     Set.Set String ->
     Env ->

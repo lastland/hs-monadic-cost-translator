@@ -7,16 +7,20 @@ module Cost.Translate.Frontend.Gates
     , checkSourceExtensions
     , checkFailureApplications
     , literalErrorMessage
+    , checkLocalValueBindings
     ) where
 
 import Control.Monad (unless, void, when)
 import Cost.Translate.Builtins (ValueBuiltin (ErrorValue), builtinValue)
 import Cost.Translate.Callable (expressions, spine)
-import Cost.Translate.Frontend.Syntax (arity)
+import Cost.Translate.Frontend.Syntax (arity, collect)
+import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import GHC
 import GHC.Data.FastString (unpackFS)
 import GHC.Driver.Session (xopt)
 import GHC.LanguageExtensions.Type qualified as Extension
+import GHC.Tc.Utils.TcType (tcSplitSigmaTy)
 import GHC.Types.Basic (RecFlag (..))
 import GHC.Utils.Outputable
     ( SDocContext (sdocSuppressUniques)
@@ -58,6 +62,8 @@ literalErrorMessage site arguments = case arguments of
 literalString :: LHsExpr GhcRn -> Maybe String
 literalString located = case unLoc located of
     HsLit _ (HsString _ text) -> Just (unpackFS text)
+    HsOverLit _ literal
+        | HsIsString _ text <- ol_val literal -> Just (unpackFS text)
     HsPar _ nested -> literalString nested
     ExprWithTySig _ nested _ -> literalString nested
     _ -> Nothing
@@ -115,3 +121,27 @@ checkSourceExtensions file summary =
                    \ are unsupported"
             )
         )
+
+checkLocalValueBindings ::
+    Map.Map Name Type -> HsGroup GhcRn -> Either String ()
+checkLocalValueBindings inferred group =
+    mapM_
+        check
+        [ name
+        | L _ (FunBind _ name matches) <- collect group :: [LHsBind GhcRn]
+        , unLoc name `Set.notMember` topLevel
+        , arity matches == 0
+        ]
+    where
+        topLevel =
+            Set.fromList $
+                collectHsValBinders CollNoDictBinders (hs_valds group)
+        check name =
+            locatedAt (getLocA name) $ case Map.lookup (unLoc name) inferred of
+                Nothing -> Left "missing inferred type for local value binding"
+                Just ty ->
+                    let (variables, predicates, _) = tcSplitSigmaTy ty
+                     in unless (null variables && null predicates) $
+                            Left
+                                "polymorphic or constrained local value\
+                                \ bindings are unsupported"

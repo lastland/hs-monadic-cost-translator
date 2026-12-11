@@ -98,6 +98,9 @@ renderChecked ::
     (Either Diagnostic String, String)
 renderChecked exports file target flags summary checked core evidence strict =
     case tm_renamed_source checked of
+        Just (group, _, _, _, _)
+            | Left diagnostic <- checkLocalValueBindings inferred group ->
+                (Left (UnsupportedSource diagnostic), "")
         Just (group, imports, _, _, _) ->
             let info = tm_checked_module_info checked
                 datatypes = [t | ATyCon t <- modInfoTyThings info]
@@ -110,10 +113,9 @@ renderChecked exports file target flags summary checked core evidence strict =
                         (moduleNameString (moduleName (ms_mod summary)))
                         (xopt Extension.MagicHash (ms_hspp_opts summary))
                         datatypes
-                        (bindingTypes checked)
+                        inferred
                         (literalTypes checked)
                         evidence
-                        (Typed.functionTypes checked)
                         source
                 (original, logs) = emit group
                 result = checkedPrunedEmission strict group emit original
@@ -133,6 +135,8 @@ renderChecked exports file target flags summary checked core evidence strict =
                 , logs
                 )
         Nothing -> sourceFailure file ": GHC did not retain renamed source"
+    where
+        inferred = bindingTypes checked
 
 sourceFailure :: FilePath -> String -> (Either Diagnostic a, String)
 sourceFailure file message = (Left (UnsupportedSource (file ++ message)), "")

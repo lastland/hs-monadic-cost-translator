@@ -1,5 +1,4 @@
 {-# LANGUAGE
-    ScopedTypeVariables,
     TypeFamilies,
     FlexibleInstances,
     FlexibleContexts,
@@ -15,16 +14,11 @@ module GuardsM where
 import Data.Kind
 import Prelude as UnqualifiedPrelude
 
-import qualified Data.Void as Void
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
 import qualified Prelude
 
--- ==== Common: sharing and scalar support ====
-
-mapThunk :: (a -> b) -> M.Th a -> M.Th b
-mapThunk convert (M.Th name payload annotation)
-  = M.Th name (convert payload) annotation
+-- ==== Common: scalar support ====
 
 class Scalar a
 
@@ -47,10 +41,8 @@ instance Scalar ()
 keepM :: M.Th Int -> M.MemoristM Int
 keepM x
   = do (M.tick :: M.MemoristM ())
-       let unusedbody :: forall (a' :: Type). M.MemoristM a'
-           unusedbody = Prelude.pure (Prelude.error "unused")
-       unusedanchor <- M.lazy unusedbody
-       let unused = mapThunk Void.absurd unusedanchor
+       unused <- (M.lazy (Prelude.pure (Prelude.error "unused")) ::
+                    M.MemoristM (M.Th Int))
        xValue <- M.force (x :: M.Th Int)
        (let arg1 = Prelude.pure xValue
         in
@@ -160,11 +152,10 @@ guardedM x
        matched <- M.force caseThunk0
        case matched of
          L.ConsT h _
-           -> do zanchor <- M.lazy
-                              (do hValue <- M.force h
-                                  hValue' <- M.force h
-                                  Prelude.pure (hValue + hValue'))
-                 let z = zanchor
+           -> do z <- M.lazy
+                        (do hValue <- M.force h
+                            hValue' <- M.force h
+                            Prelude.pure (hValue + hValue'))
                  arg5 <- M.lazy (Prelude.pure 0)
                  zValue <- M.force z
                  rhs <- M.force arg5

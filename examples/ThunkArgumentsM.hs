@@ -324,8 +324,8 @@ composedM x xs
 localM :: forall (a :: Type). M.Th a -> M.MemoristM (M.PairT a a)
 localM x
   = do (M.tick :: M.MemoristM ())
-       sharedanchor <- M.lazy (keepM x)
-       (let shared = sharedanchor in pairM shared shared)
+       shared <- M.lazy (keepM x)
+       pairM shared shared
 
 consM ::
   forall (a :: Type).

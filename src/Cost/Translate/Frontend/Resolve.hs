@@ -1,6 +1,5 @@
 module Cost.Translate.Frontend.Resolve
     ( resolve
-    , resolveAt
     , functionResolver
     , constructorResolver
     , remainingArity
@@ -14,11 +13,7 @@ import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.ConstructorSites (Lookup (..))
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (primitiveAdapter)
-import Cost.Translate.Typed (sourceKey)
-import Data.List (find)
-import Data.Map.Strict qualified as Map
 import GHC
-import GHC.Core.TyCo.Compare (eqType)
 
 resolve :: Env -> Name -> Maybe Binding
 resolve env name = case lookupEnv name env of
@@ -32,16 +27,6 @@ resolveBuiltin name = case builtinValue name of
         Just (Constructor target arity [])
     Just UndefinedValue -> Just (LiteralFailure "source undefined")
     _ -> (`Adapter` 2) <$> primitiveAdapter name
-
-resolveAt :: Env -> LHsExpr GhcRn -> Name -> Maybe Binding
-resolveAt env expression name = case resolve env name of
-    Just (SpecializedThunks thunks) -> do
-        (ty, _) <-
-            Map.lookup
-                (sourceKey (getLocA expression))
-                (inferredExpressions env)
-        Thunk . snd <$> find (eqType ty . fst) thunks
-    binding -> binding
 
 remainingArity :: Env -> LHsExpr GhcRn -> Either String Int
 remainingArity env = callArity (functionResolver env)

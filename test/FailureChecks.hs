@@ -20,15 +20,22 @@ checkFailures = do
     temporary <- getTemporaryDirectory
     root <- createTempDirectory temporary "failure-checks-"
     putStrLn ("Failure fixtures and logs: " ++ root)
-    forM_ messageCases (checkRejected root boundaryMessage)
-    checkRejected root callableMessage
-        ("Callable", "FailureCallable",
-         ["failure :: String -> Int", "failure = P.error"], "failure = P.error")
-    checkRuntime root "Accepted" acceptedSource acceptedObserver
-    checkRuntime root "Shadow" shadowSource shadowObserver
+    forM_ [("Plain", []),
+           ("OverloadedStrings", ["{-# LANGUAGE OverloadedStrings #-}"])] $
+        \(mode, pragmas) -> do
+            let sandbox = root </> mode
+            putStrLn ("Failure literal mode: " ++ mode)
+            forM_ messageCases (checkRejected sandbox pragmas boundaryMessage)
+            checkRejected sandbox pragmas callableMessage
+                ("Callable", "FailureCallable",
+                 ["failure :: String -> Int", "failure = P.error"], "failure = P.error")
+            checkRuntime sandbox "Accepted"
+                (\name -> pragmas ++ acceptedSource name) acceptedObserver
+            checkRuntime sandbox "Shadow"
+                (\name -> pragmas ++ shadowSource name) shadowObserver
     putStrLn
         "PASS: failures / 15 message boundaries, callable boundary, \
-        \2 construction checks, 22 behavioral controls at -O0/-O2"
+        \2 construction checks, 22 behavioral controls per literal mode at -O0/-O2"
 
 boundaryMessage :: String
 boundaryMessage =
@@ -41,13 +48,13 @@ callableMessage =
 -- Label, actual source module, declarations, and the complete failure site's start.
 type Rejected = (String, String, [String], String)
 
-checkRejected :: FilePath -> String -> Rejected -> IO ()
-checkRejected root expected (label, name, declarations, marker) = do
+checkRejected :: FilePath -> [String] -> String -> Rejected -> IO ()
+checkRejected root pragmas expected (label, name, declarations, marker) = do
     let sandbox = root </> label
         target = "Rejected" ++ label
         output = sandbox </> target <.> "hs"
         contents = unlines
-            (["{-# LANGUAGE ScopedTypeVariables #-}", "module " ++ name ++ " where",
+            (pragmas ++ ["{-# LANGUAGE ScopedTypeVariables #-}", "module " ++ name ++ " where",
               "import Prelude", "import qualified Prelude as P"] ++ declarations)
         sentinel = "module " ++ target ++ " where\nsaved :: Int\nsaved = 917\n"
     createDirectoryIfMissing True sandbox

@@ -6,8 +6,8 @@ module Generated
     ( workM, plainM, parenthesizedM, annotatedM, asPatternM, guardAliasM
     , guardParenthesizedM, guardAnnotatedM, guardAsM, computedCaseM
     , computedGuardM, localM, sourceLetM, badM, ignoredCaseM, ignoredGuardM
-    , suspendedFailureM, sameCaseM, sameGuardM, differentM, localDictionariesM
-    , emptyM, polymorphicM, localPolymorphicM
+    , suspendedFailureM, sameCaseM, sameGuardM, differentM
+    , emptyM, polymorphicM
     ) where
 
 import qualified Memorist.Data.List as L
@@ -112,15 +112,6 @@ differentM = differentWith globalBindings
 differentWith :: Bindings -> M.Th t -> M.MemoristM (M.PairT Int Integer)
 differentWith bindings _ = M.tick >> pure (M.PairT (intCache bindings) (integerCache bindings))
 
-localDictionariesM :: M.Th t
-    -> M.MemoristM (M.PairT Int (M.PairT Int Integer))
-localDictionariesM _ = do
-    M.tick
-    int <- M.lazy (M.lazy (pure 5) >>= workValue)
-    integer <- M.lazy (M.lazy (pure 5) >>= workValue)
-    rest <- M.lazy (pure (M.PairT int integer))
-    pure (M.PairT int rest)
-
 emptyValue :: M.Th a -> M.MemoristM (L.ListT b)
 emptyValue _ = M.tick >> pure L.NilT
 
@@ -134,12 +125,3 @@ polymorphicM = polymorphicWith globalBindings
 polymorphicWith :: Bindings -> M.Th t
     -> M.MemoristM (M.PairT (L.ListT Int) (L.ListT Bool))
 polymorphicWith bindings _ = M.tick >> pure (M.PairT (emptyCache bindings) (emptyCache bindings))
-
-localPolymorphicM :: M.Th t
-    -> M.MemoristM (M.PairT (L.ListT Int) (L.ListT Bool))
-localPolymorphicM x = do
-    M.tick
-    anchor <- M.lazy (pure ())
-    let shared :: forall a. M.Th (L.ListT a)
-        shared = atAnchor anchor (emptyValue x)
-    pure (M.PairT shared shared)

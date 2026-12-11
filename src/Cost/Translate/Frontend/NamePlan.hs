@@ -14,8 +14,6 @@ import Cost.Translate.Frontend.Match.Paths
 import Cost.Translate.Frontend.Strict (strictBindNames)
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Primitive (saturatedPrimitive)
-import Cost.Translate.Sharing (Specialization)
-import Cost.Translate.Sharing.Schema
 import Data.Data (Data)
 import Data.List (mapAccumL, nub)
 import Data.Map.Strict qualified as Map
@@ -25,48 +23,39 @@ import GHC.Types.Name (getOccString, isVarName)
 
 data NamePlan = NamePlan
     { plannedLocals :: Map.Map Name String
+    , plannedBindingNames :: [String]
     , plannedParameters :: Map.Map (Name, Int) String
     , plannedArguments :: Map.Map String [String]
     , plannedOperands :: Map.Map String (String, String)
     , plannedActions :: Map.Map String String
     , plannedFields :: Map.Map String String
     , plannedMatches :: Map.Map String String
-    , plannedAnchors :: Map.Map Name String
-    , plannedBodies :: Map.Map Name String
     , plannedStrictValues :: Map.Map Name String
-    , plannedSpecializations :: Map.Map Name [(Specialization, String)]
-    , plannedNativeSchemas :: NativeSchemas
     }
 
 plannedTemporaryNames :: NamePlan -> [String]
 plannedTemporaryNames plan =
-    Set.toList (nativeSchemaNames (plannedNativeSchemas plan))
-        ++ concat (Map.elems (plannedArguments plan))
+    concat (Map.elems (plannedArguments plan))
         ++ concatMap (\(x, y) -> [x, y]) (Map.elems (plannedOperands plan))
         ++ Map.elems (plannedActions plan)
         ++ Map.elems (plannedFields plan)
         ++ Map.elems (plannedMatches plan)
-        ++ Map.elems (plannedAnchors plan)
-        ++ Map.elems (plannedBodies plan)
         ++ Map.elems (plannedStrictValues plan)
-        ++ concatMap (map snd) (Map.elems (plannedSpecializations plan))
 
 planNames ::
     (Data a) =>
-    [TyCon] ->
     Set.Set String ->
     Map.Map Name [Name] ->
     Lookup ->
-    Map.Map Name [Specialization] ->
     a ->
     NamePlan
-planNames datatypes globalNames layouts lookupCon specialized syntax =
+planNames globalNames layouts lookupCon syntax =
     let binds = collect syntax :: [LHsBind GhcRn]
-        schemas = planNativeSchemas globalNames datatypes
-        schemaNames = nativeSchemaNames schemas
-        reserved = Set.unions [globalNames, fixedReservedNames, schemaNames]
+        reserved = Set.union globalNames fixedReservedNames
         binders = sourceBinders syntax binds
         (locals, afterLocals) = assignBinders reserved binders
+        bound = Set.fromList [unLoc name | L _ (FunBind _ name _) <- binds]
+        names = Map.elems (Map.restrictKeys locals bound)
         (parameters, afterParameters) =
             assignParameters locals afterLocals (concatMap parametersFor binds)
         exprs = expressions syntax
@@ -81,35 +70,19 @@ planNames datatypes globalNames layouts lookupCon specialized syntax =
         (fields, afterFields) = assignFields afterActions fieldKeys
         matchKeys = nub (concatMap (uncurry (plannedMatchKeys layouts)) roots)
         (matches, afterMatches) = assignPrimed afterFields "matched" matchKeys
-        names = [unLoc name | L _ (FunBind _ name _) <- binds]
-        (anchors, afterAnchors) =
-            assignBindingNames "anchor" locals afterMatches names
-        (bodies, afterBodies) =
-            assignBindingNames "body" locals afterAnchors names
         strict = strictBindNames binds
-        (strictValues, afterStrictValues) =
-            assignBindingNames "Value" locals afterBodies strict
-        (specializations, used) =
-            assignSpecializations
-                locals
-                afterStrictValues
-                [ (name, types)
-                | name <- names
-                , Just types <- [Map.lookup name specialized]
-                ]
+        (strictValues, used) =
+            assignBindingNames "Value" locals afterMatches strict
      in NamePlan
             locals
+            names
             parameters
             arguments
             (planOperands used exprs)
             actions
             fields
             matches
-            anchors
-            bodies
             strictValues
-            specializations
-            schemas
 
 planOperands ::
     Set.Set String -> [LHsExpr GhcRn] -> Map.Map String (String, String)

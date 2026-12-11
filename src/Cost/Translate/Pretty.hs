@@ -5,7 +5,6 @@ module Cost.Translate.Pretty
     , renderModule
     , basicExtensions
     , polymorphicExtensions
-    , reflectionExtensions
     , requiredExtensions
     ) where
 
@@ -197,16 +196,6 @@ basicExtensions =
 polymorphicExtensions :: [Extension.Extension]
 polymorphicExtensions =
     basicExtensions ++ [Extension.RankNTypes, Extension.KindSignatures]
-
-reflectionExtensions :: [Extension.Extension]
-reflectionExtensions =
-    polymorphicExtensions
-        ++ [ Extension.PolyKinds
-           , Extension.StandaloneKindSignatures
-           , Extension.ScopedTypeVariables
-           , Extension.DataKinds
-           , Extension.TypeOperators
-           ]
 
 requiredExtensions :: Bool -> [Extension.Extension]
 requiredExtensions magicHash =

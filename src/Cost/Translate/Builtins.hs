@@ -9,9 +9,6 @@ module Cost.Translate.Builtins
     , promotedBuiltin
     , scalarBuiltins
     , containerBuiltins
-    , scalarClasses
-    , scopedGivenClasses
-    , scalarWitnessClasses
     , visibleArguments
     ) where
 
@@ -133,21 +130,6 @@ classBuiltins =
         , (foldableClassName, "FoldableT", False)
         ]
     ]
-
-scalarClasses :: [Name]
-scalarClasses =
-    [name | (name, entry) <- classBuiltins, not (builtinFoldable entry)]
-
-scopedGivenClasses :: [Name]
-scopedGivenClasses =
-    [ name
-    | (name, entry) <- classBuiltins
-    , not (builtinFoldable entry || builtinComparison entry)
-    ]
-
-scalarWitnessClasses :: [Name]
-scalarWitnessClasses =
-    [name | (name, entry) <- classBuiltins, builtinComparison entry]
 
 builtinValue :: Name -> Maybe ValueBuiltin
 builtinValue name = case lookup name named of

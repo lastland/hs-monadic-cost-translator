@@ -11,8 +11,6 @@ import Cost.Translate.Datatypes.DemandSupport (generationSupport)
 import Cost.Translate.Foldable (foldableSupport)
 import Cost.Translate.Kinds.Support (kindDeclarations)
 import Cost.Translate.Output qualified as O
-import Cost.Translate.Sharing.NativeSupport (nativeSharingSupport)
-import Cost.Translate.Sharing.Support (sharingSupport)
 import Cost.Translate.Validation (scalarSupport)
 import Data.Char (isAlpha, isAlphaNum, ord)
 import Data.Set qualified as Set
@@ -54,8 +52,6 @@ reservedNames =
             ++ charSupport
             ++ builtinDemandSupport
             ++ kindDeclarations []
-            ++ sharingSupport True
-            ++ nativeSharingSupport True
         )
 
 encode :: String -> String

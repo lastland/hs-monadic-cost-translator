@@ -26,4 +26,4 @@ pick c = if c == 'z' then 10 else 20
 observed x = tag 'a' + named ['a', 'b'] + pick 'z'
 
 keep :: Int -> Int
-keep x = let unused = error "unused" in if x < x + 1 || undefined then x else unused
+keep x = let unused :: Int; unused = error "unused" in if x < x + 1 || undefined then x else unused

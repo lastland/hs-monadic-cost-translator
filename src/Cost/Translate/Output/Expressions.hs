@@ -16,7 +16,6 @@ module Cost.Translate.Output.Expressions
     , ifE
     , caseE
     , ann
-    , typeApp
     ) where
 
 import Cost.Translate.Output.Ast (Expr, Pat, Ty, nameParts, rdr)
@@ -53,15 +52,6 @@ ret x = call "Prelude.pure" [x]
 applicative :: Expr -> [Expr] -> Expr
 applicative f [] = ret f
 applicative f (x : xs) = foldl (op "<*>") (op "<$>" f x) xs
-
-typeApp :: Expr -> Ty -> Expr
-typeApp expression ty =
-    noLocA
-        ( HsAppType
-            noAnn
-            expression
-            (mkHsWildCardBndrs (parenthesizeHsType appPrec ty))
-        )
 
 integer :: Integer -> Expr
 integer = overLit . ol_val . mkHsIntegral . mkIntegralLit

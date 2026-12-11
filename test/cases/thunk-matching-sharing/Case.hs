@@ -17,26 +17,14 @@ probes =
         pairs <- topPairs s
         totals <- replicateM (repeats s) $ mapM observeTop pairs
         pure (sum (concat totals))
-    , scalarSource "poly/local-repeated" localSource $ \s -> do
-        pairs <- localPairs s
-        totals <- replicateM (repeats s) $ mapM observeLocal pairs
-        pure (sum (concat totals))
     , demanded "poly/top-case/partial"
         (projectPair (\x -> M.abstract x :: [Int]) (\x -> M.abstract x :: [Int])) pairDemand $ \s ->
         M.fromPure1 polyCaseM (number s)
     , demanded "poly/top-guard/partial"
         (projectPair (\x -> M.abstract x :: [Bool]) (\x -> M.abstract x :: [Bool])) pairDemand $ \s ->
         M.fromPure1 polyGuardM (other s)
-    , demanded "poly/local-case/partial"
-        (projectPair (\x -> M.abstract x :: [Int]) (\x -> M.abstract x :: [Bool])) pairDemand $ \_ ->
-        M.fromPure1 localPolyCaseM (undefined :: Int)
-    , demanded "poly/local-guard/partial"
-        (projectPair (\x -> M.abstract x :: [Int]) (\x -> M.abstract x :: [Bool])) pairDemand $ \_ ->
-        M.fromPure1 localPolyGuardM (undefined :: Bool)
     , snapshot "identities/top-polymorphic" $ \s ->
         names (concatMap pairNames (M.value (M.eval1 (topPairs s))))
-    , snapshot "identities/local-polymorphic-freshness" $ \s ->
-        names (concatMap pairNames (M.value (M.eval1 (localPairs s))))
     , scalarSource "numeric/case" (\s -> sumSourcePair id id (Source.sameCase (number s))) $ \s ->
         M.fromPure1 sameCaseM (number s) >>= observeBoth id id
     , scalarSource "numeric/guard" (\s -> sumSourcePair id id (Source.sameGuard (number s))) $ \s ->
@@ -221,13 +209,6 @@ topPairs s = do
         b <- polyGuardM argument
         pure (a,b)
 
-localPairs s = do
-    argument <- M.lazy (pure ())
-    replicateM (repeats s) $ do
-        a <- localPolyCaseM argument
-        b <- localPolyGuardM argument
-        pure (a,b)
-
 observeTop (M.PairT a b,M.PairT c d) = do
     av <- M.force a
     bv <- M.force b
@@ -236,21 +217,10 @@ observeTop (M.PairT a b,M.PairT c d) = do
     pure (sum [length (M.abstract av :: [Int]), length (M.abstract bv :: [Int]),
                length (M.abstract cv :: [Bool]), length (M.abstract dv :: [Bool])])
 
-observeLocal (M.PairT a b,M.PairT c d) = do
-    av <- M.force a
-    bv <- M.force b
-    cv <- M.force c
-    dv <- M.force d
-    pure (sum [length (M.abstract av :: [Int]), length (M.abstract bv :: [Bool]),
-               length (M.abstract cv :: [Int]), length (M.abstract dv :: [Bool])])
-
 listPairLength (a,b) = length a + length b
 
 topSource s = sum $ replicate (repeats s) $ sum $ replicate (repeats s) $
     listPairLength (Source.polyCase ()) + listPairLength (Source.polyGuard ())
-
-localSource s = sum $ replicate (repeats s) $ sum $ replicate (repeats s) $
-    listPairLength (Source.localPolyCase ()) + listPairLength (Source.localPolyGuard ())
 
 numericPairs s = do
     unitArgument <- M.lazy (pure ())

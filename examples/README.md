@@ -26,7 +26,7 @@ comparison-only ticks in the paper's manual sorting examples. See the
 
 | Source / Translation | Focus |
 | :--- | :--- |
-| [`Basic.hs`](Basic.hs) / [`BasicM.hs`](BasicM.hs) | Entry ticks, local `let` sharing, captured locals, unused bottoms |
+| [`Basic.hs`](Basic.hs) / [`BasicM.hs`](BasicM.hs) | Entry ticks, monomorphic local `let` sharing, captured locals, unused bottoms |
 | [`Guards.hs`](Guards.hs) / [`GuardsM.hs`](GuardsM.hs) | Ordered equations, pattern guards, literal patterns, short-circuit booleans |
 | [`ListPatternMatching.hs`](ListPatternMatching.hs) / [`ListPatternMatchingM.hs`](ListPatternMatchingM.hs) | Overlapping vs. disjoint equations and guard-first `take` |
 | [`Datatypes.hs`](Datatypes.hs) / [`DatatypesM.hs`](DatatypesM.hs) | Recursive `Tree`, non-regular `Nested`, infinite `grow`, generated demand helpers |
@@ -42,8 +42,8 @@ selectors (see [Testing and Validation](../README.md#testing-and-validation)):
 | Source / Translation | Selector | Focus |
 | :--- | :--- | :--- |
 | [`ThunkArguments.hs`](ThunkArguments.hs) / [`ThunkArgumentsM.hs`](ThunkArgumentsM.hs) | `manual-thunk-arguments` | Passing existing thunks directly vs. suspending computed arguments in `M.lazy` |
-| [`ThunkMatching.hs`](ThunkMatching.hs) / [`ThunkMatchingM.hs`](ThunkMatchingM.hs) | `manual-thunk-matching` | Preserving thunk identity across `case`/pattern guards and local polymorphic sharing |
-| [`ScopedAnnotations.hs`](ScopedAnnotations.hs) / [`ScopedAnnotationsM.hs`](ScopedAnnotationsM.hs) | `manual-scoped-annotations` | Keeping outer type annotations accurate under shadowing inner `forall` scopes |
+| [`ThunkMatching.hs`](ThunkMatching.hs) / [`ThunkMatchingM.hs`](ThunkMatchingM.hs) | `manual-thunk-matching` | Preserving thunk identity across `case`/pattern guards, monomorphic locals, and top-level `shared`/`sharedEmpty` actions |
+| [`ScopedAnnotations.hs`](ScopedAnnotations.hs) / [`ScopedAnnotationsM.hs`](ScopedAnnotationsM.hs) | `manual-scoped-annotations` | Keeping outer type annotations accurate across parameters and top-level `shared` actions under shadowing inner `forall` scopes |
 | [`ConstructorEquations.hs`](ConstructorEquations.hs) / [`ConstructorEquationsM.hs`](ConstructorEquationsM.hs) | `manual-constructor-equations` | Merging constructor inspections while respecting wildcard and variable guards |
 | [`TerminalDo.hs`](TerminalDo.hs) / [`TerminalDoM.hs`](TerminalDoM.hs) | `manual-terminal-do` | Flat conditional `do` blocks vs. scoped annotations and branch-local `let` |
 
@@ -104,7 +104,15 @@ run (M.fromPure1 sharedM (5 :: Int))
 ```
 
 `sharedM` evaluates `doubleM x` once and reuses its thunk across `y + y` (2
-ticks instead of 3).
+ticks instead of 3). Monomorphic local value sharing also covers `let`/`where`
+bindings whose types mention outer in-scope type variables or outer
+constraints, such as `local x = let shared = keep x in pair shared shared` in
+[`ThunkArguments.hs`](ThunkArguments.hs) and `local x = let bound = work x in
+case bound of y -> (bound, y)` (`Num a => a -> (a, a)`) in
+[`ThunkMatching.hs`](ThunkMatching.hs). Repeated references to the same local
+binder reuse one `M.lazy` thunk, whereas a separate local alias binding
+allocates its own thunk, and locally polymorphic or constrained zero-argument
+local value bindings are rejected at translation time.
 
 In [`Shared.hs`](Shared.hs), `seed = double 5`, `first x = seed + x`, and
 `second x = seed + x`:
@@ -119,6 +127,10 @@ run (do a <- M.fromPure1 firstM (5 :: Int); b <- M.fromPure1 secondM (5 :: Int);
 
 Because top-level `seedM :: M.MemoristM Int` is an uncached action, calling
 `firstM` and `secondM` evaluates `seedM` twice for 4 ticks instead of 3.
+Top-level polymorphic and constrained zero-argument values—such as `shared` in
+[`Shared.hs`](Shared.hs) and [`ScopedAnnotations.hs`](ScopedAnnotations.hs),
+and `shared` and `sharedEmpty` in [`ThunkMatching.hs`](ThunkMatching.hs)—stay
+valid under the same uncached action model.
 
 ### Generated datatypes and partial demand (`BatchedLazyM.hs`)
 

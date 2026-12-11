@@ -143,7 +143,7 @@ committed `examples/*M.hs` translations against fresh generator output.
 
 Two independent Stack runs build the [pinned `hs-pbt/` submodule](runtime.md).
 One runs passing handwritten references plus infrastructure checks; the other
-runs all four integration suites. To reproduce them locally after setting up the
+runs the integration suites. To reproduce them locally after setting up the
 runtime:
 
 ```sh

@@ -18,7 +18,7 @@ import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Scalar
 import Cost.Translate.Frontend.Expression.Thunks (reuseThunk)
 import Cost.Translate.Frontend.NamePlan (plannedActions, plannedOperands)
-import Cost.Translate.Frontend.Resolve (resolveAt)
+import Cost.Translate.Frontend.Resolve (resolve)
 import Cost.Translate.Frontend.Syntax (actionKey, argumentKey)
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (Primitive (..))
@@ -126,7 +126,7 @@ reference env expression = case unLoc expression of
     HsVar _ located -> do
         let name = unLoc located
             key = sourceKey (getLocA expression)
-        Thunk _ <- resolveAt env expression name
+        Thunk _ <- resolve env name
         (ty, _) <- Map.lookup key (inferredExpressions env)
         pure (name, ty)
     _ -> Nothing

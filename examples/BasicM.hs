@@ -32,16 +32,14 @@ doubleM x
 sharedM :: M.Th Int -> M.MemoristM Int
 sharedM x
   = do (M.tick :: M.MemoristM ())
-       yanchor <- M.lazy (doubleM x)
-       let y = yanchor
+       y <- M.lazy (doubleM x)
        yValue <- M.force (y :: M.Th Int)
        Prelude.pure (yValue + yValue)
 
 capturedM :: M.Th Int -> M.MemoristM Int
 capturedM x
   = do (M.tick :: M.MemoristM ())
-       yanchor <- M.lazy (doubleM x)
-       let y = yanchor
+       y <- M.lazy (doubleM x)
        let add z
              = do (M.tick :: M.MemoristM ())
                   yValue <- M.force (y :: M.Th Int)

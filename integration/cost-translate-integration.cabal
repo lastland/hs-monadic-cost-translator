@@ -26,13 +26,6 @@ test-suite cost-translate-integration
         QuickCheck
 
 -- External-runtime regressions.
-test-suite runtime-polymorphic-sharing
-    import:           settings
-    type:             exitcode-stdio-1.0
-    hs-source-dirs:    ../test
-    main-is:          RuntimePolymorphicSharingGate.hs
-    build-depends:    base, MemoristANT
-
 test-suite runtime-higher-kinded
     import:           settings
     type:             exitcode-stdio-1.0

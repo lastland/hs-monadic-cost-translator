@@ -186,20 +186,32 @@ joinRowsM x b = do
     if stop then pure M.NothingT else M.JustT <$> M.lazy (pred <$> M.force x)
 
 data PacketT a = PacketT (M.Th Int) (M.Th (M.MaybeT a))
-type Views = M.PairT (PacketT Bool) (PacketT Int)
+type Roots = M.PairT (PacketT Int) (PacketT Int)
 
--- The two types observe the same root and fields. Only Nothing inhabits
--- the optional field in this source, so its view needs no leaf conversion.
-payloadM :: M.Th Int -> M.MemoristM Views
+-- Both pair fields return the same suspended packet and pay for its work once.
+payloadM :: M.Th Int -> M.MemoristM Roots
 payloadM = sharedPacket (pure . (+ 1))
 
-payloadCallM :: M.Th Int -> M.MemoristM Views
-payloadCallM = sharedPacket (\n -> M.lazy (pure (n + 1)) >>= workM)
+payloadCallM :: M.Th Int -> M.MemoristM Roots
+payloadCallM x = do
+    M.tick
+    root <- M.lazy $ do
+        n <- M.force x
+        field <- if n > 0 then do
+            -- The condition made n available. Ordinary constructor calls
+            -- prepare this zero-cost argument before suspending the field;
+            -- the call to work itself stays inside that field.
+            argument <- M.lazy (pure (n + 1))
+            M.lazy (workM argument)
+          else M.lazy (pure 0)
+        optional <- M.lazy (pure M.NothingT)
+        pure (PacketT field optional)
+    pure (M.PairT root root)
 
-payloadWorkM :: M.Th Int -> M.Th Int -> M.MemoristM Views
+payloadWorkM :: M.Th Int -> M.Th Int -> M.MemoristM Roots
 payloadWorkM x y = sharedPacket (\n -> M.tick >> (double . (n +) <$> M.force y)) x
 
-sharedPacket :: (Int -> M.MemoristM Int) -> M.Th Int -> M.MemoristM Views
+sharedPacket :: (Int -> M.MemoristM Int) -> M.Th Int -> M.MemoristM Roots
 sharedPacket whenPositive x = do
     M.tick
     root <- M.lazy $ do
@@ -207,8 +219,4 @@ sharedPacket whenPositive x = do
         let selected | n > 0 = whenPositive n
                      | otherwise = pure 0
         n `seq` (PacketT <$> M.lazy selected <*> M.lazy (pure M.NothingT))
-    pure (M.PairT root (view root))
-  where
-    view (M.Th key packet annotation) = M.Th key (convert packet) annotation
-    convert (PacketT fixed (M.Th key _ annotation)) =
-        PacketT fixed (M.Th key M.NothingT annotation)
+    pure (M.PairT root root)

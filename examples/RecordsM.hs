@@ -498,13 +498,12 @@ readBoxM arg0
 recordedM :: M.Th Int -> M.MemoristM Int
 recordedM x
   = do (M.tick :: M.MemoristM ())
-       banchor <- M.lazy
-                    (BoxT x
-                       <$>
-                         M.lazy
-                           (Prelude.pure (Prelude.error "source undefined") ::
-                              M.MemoristM Int))
-       let b = banchor
+       b <- M.lazy
+              (BoxT x
+                 <$>
+                   M.lazy
+                     (Prelude.pure (Prelude.error "source undefined") ::
+                        M.MemoristM Int))
        arg0 <- M.lazy (readBoxM (b :: M.Th BoxT))
        lhs <- M.force arg0
        arg1 <- M.lazy (payloadM (b :: M.Th BoxT))
