@@ -14,13 +14,12 @@ module Cost.Translate.Frontend.Match.Row
     ) where
 
 import Cost.Translate.Frontend.Environment
-import Cost.Translate.Frontend.LocalValues (usedNames)
 import Cost.Translate.Frontend.Match.Facts
 import Cost.Translate.Frontend.Match.Fallback (freeTerms)
 import Cost.Translate.Frontend.Match.Pattern
 import Cost.Translate.Frontend.NamePlan (NamePlan (..))
 import Cost.Translate.Frontend.Resolve (resolvedConstructor)
-import Cost.Translate.Frontend.Syntax (patternRoot)
+import Cost.Translate.Frontend.Syntax (collect, patternRoot)
 import Cost.Translate.Names (simpleIdentifier)
 import Cost.Translate.Output qualified as O
 import Data.IntMap.Strict qualified as IntMap
@@ -31,7 +30,8 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import GHC
 import GHC.Types.Name (getOccString)
-import GHC.Types.Name.Occurrence (varName)
+import GHC.Types.Name.Occurrence (occNameString, varName)
+import GHC.Types.Name.Reader (rdrNameOcc)
 import GHC.Utils.Outputable (ppr, showSDocUnsafe)
 
 type Result = Either String O.Expr
@@ -131,6 +131,12 @@ incomingNames env patterns =
             : Set.fromList (plannedBindingNames (namePlan env))
             : map (usedNames . fst) patterns
         )
+
+usedNames :: O.Expr -> Set.Set String
+usedNames expression =
+    Set.fromList
+        (map (occNameString . rdrNameOcc) (collect expression :: [RdrName]))
+
 prepareBranch ::
     Set.Set String ->
     Env ->

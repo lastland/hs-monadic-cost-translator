@@ -1,7 +1,6 @@
 module Cost.Translate.Frontend.LocalValues
     ( localSignatures
     , withLocalThunk
-    , usedNames
     , typedDeclarations
     , localFunctions
     , checkLocalBinding
@@ -23,8 +22,6 @@ import Data.Maybe (maybeToList)
 import Data.Set qualified as Set
 import GHC
 import GHC.Data.Bag (bagToList)
-import GHC.Types.Name.Occurrence (occNameString)
-import GHC.Types.Name.Reader (rdrNameOcc)
 import GHC.Utils.Outputable (ppr, showSDocUnsafe)
 
 localSignatures :: Env -> HsValBinds GhcRn -> Either String (Map.Map Name O.Ty)
@@ -40,7 +37,7 @@ localSignatures env (XValBindsLR (NValBinds groups sigs)) = do
             [ (,) (unLoc name)
                 <$> locatedAt
                     (Map.findWithDefault (getLocA name) (unLoc name) sigSpans)
-                    ( translatedSignatureUsing
+                    ( translatedLocalSignature
                         (sourceDatatypes env)
                         (arity matches)
                         ty
@@ -81,11 +78,6 @@ withLocalThunk scope binding name bindingType reference done
     | otherwise = done bound
     where
         bound = insertEnv name (Thunk reference) scope
-
-usedNames :: O.Expr -> Set.Set String
-usedNames continuation =
-    Set.fromList
-        (map (occNameString . rdrNameOcc) (collect continuation :: [RdrName]))
 
 typedDeclarations :: Map.Map Name O.Ty -> Env -> Name -> O.Decl -> [O.Decl]
 typedDeclarations signatures scope name declaration =

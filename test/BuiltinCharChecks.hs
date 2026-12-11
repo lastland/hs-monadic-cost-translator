@@ -91,12 +91,17 @@ cases =
         "S.Higher ((,) Char) Int" "G.HigherT (M.PairT Char) Int" "S.Higher ('x', 7)"
         "case original of S.Higher p -> p" "('x', 7 :: Int)"
         "G.HigherD (M.PairD Char) Int" "G.HigherD (M.Need (M.PairD (M.Need 'x') (M.Need 7)))" []
-    ,indexCase "LiteralIndex" False "Char" "'x'" "'x'" []
-    ,indexCase "MaybeLiteralIndex" False "Maybe Char" "('Just 'x')" "('Just 'x')" []
-    ,indexCase "PolyKindLiteral" False "k" "('x' :: Char)" "('x' :: Char)" []
-    ,indexCase "TypeIndex" True "Maybe k" "('Just Char)" "('Just Char)" []
-    ,indexCase "NestedTypeIndex" True "Maybe k" "('Just (Box Char))" "('Just (G.BoxT Char))" box
-    ,(indexCase "KindOnly" False "Char" "'x'" "'x'" [])
+    ,indexCase "LiteralIndex" False "Char" "'x'"
+    ,indexCase "MaybeLiteralIndex" False "Maybe Char" "('Just 'x')"
+    ,indexCase "PolyKindLiteral" False "k" "('x' :: Char)"
+    ,indexCase "TypeIndex" True "Maybe k" "('Just Char)"
+    ,CharCase "NestedTypeIndex" True
+        (box ++ ["data Index (a :: Maybe k) = Index Int"]
+            ++ keep "Index ('Just (Box Char))")
+        "S.Index ('Just (S.Box Char))" "G.IndexT ('Just (G.BoxT Char))"
+        "S.Index 7" "case original of S.Index n -> n" "(7 :: Int)"
+        "G.IndexD ('Just (G.BoxD Char))" "G.IndexD (M.Need 7)" []
+    ,(indexCase "KindOnly" False "Char" "'x'")
         { declarations = ["data Index (a :: Char) = Index Int"] }
     ,boxCase "FieldTypeIndex" True
         ["data Index (a :: Maybe k) = Index Int", "data Box = Box (Index ('Just Char))"]
@@ -136,16 +141,14 @@ boxCase :: String -> Bool -> [String] -> String -> String -> String -> String ->
 boxCase name char body args value project result =
     CharCase name char body ("S.Box" ++ args) ("G.BoxT" ++ args) value project result ("G.BoxD" ++ args)
 
-indexCase :: String -> Bool -> String -> String -> String -> [String] -> CharCase
-indexCase name char kind index target more =
-    CharCase name char (more ++ ["data Index (a :: " ++ kind ++ ") = Index Int"] ++ keep ("Index " ++ index))
-        ("S.Index " ++ qualify index) ("G.IndexT " ++ target) "S.Index 7" "case original of S.Index n -> n"
-        "(7 :: Int)" ("G.IndexD " ++ demandIndex) "G.IndexD (M.Need 7)" []
-  where
-    qualify value | name == "NestedTypeIndex" = "('Just (S.Box Char))"
-                  | otherwise = value
-    demandIndex | name == "NestedTypeIndex" = "('Just (G.BoxD Char))"
-                | otherwise = target
+indexCase :: String -> Bool -> String -> String -> CharCase
+indexCase name char kind index =
+    CharCase name char
+        (("data Index (a :: " ++ kind ++ ") = Index Int")
+            : keep ("Index " ++ index))
+        ("S.Index " ++ index) ("G.IndexT " ++ index) "S.Index 7"
+        "case original of S.Index n -> n" "(7 :: Int)"
+        ("G.IndexD " ++ index) "G.IndexD (M.Need 7)" []
 
 box :: [String]
 box = ["data Box a = Box a"]

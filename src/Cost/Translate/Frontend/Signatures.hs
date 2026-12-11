@@ -1,5 +1,5 @@
 module Cost.Translate.Frontend.Signatures
-    ( translatedSignatureUsing
+    ( translatedLocalSignature
     , translatedSignatureAs
     , monadicType
     , thunkType
@@ -20,9 +20,9 @@ import GHC.Core.Type
     )
 import GHC.Utils.Outputable (ppr, showSDocUnsafe)
 
-translatedSignatureUsing ::
+translatedLocalSignature ::
     [TyCon] -> Int -> Type -> Either String O.Ty
-translatedSignatureUsing datatypes count =
+translatedLocalSignature datatypes count =
     translatedSignatureAs wrapResult datatypes count
     where
         wrapResult resultType
