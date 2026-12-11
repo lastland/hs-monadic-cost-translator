@@ -30,6 +30,7 @@ resolveBuiltin name = case builtinValue name of
     Just (LibraryFunction target arity) -> Just (Function target arity)
     Just (LibraryConstructor target arity) ->
         Just (Constructor target arity [])
+    Just UndefinedValue -> Just (LiteralFailure "source undefined")
     _ -> (`Adapter` 2) <$> primitiveAdapter name
 
 resolveAt :: Env -> LHsExpr GhcRn -> Name -> Maybe Binding

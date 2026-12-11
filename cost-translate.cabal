@@ -182,6 +182,7 @@ test-suite cost-translate-test
                      ModuleNameChecks
                      PaperScalarChecks
                      FixturePolicy
+                     FailureChecks
                      ReferenceSelection
                      ReferenceExecution
                      ReferenceFailure

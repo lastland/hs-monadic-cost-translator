@@ -121,6 +121,7 @@ renderChecked exports file target flags summary checked core evidence strict =
                     checkSourceExtensions file summary
                     mapM_ checkImport imports
                     mapM_ checkDeclaration sourceDeclarations
+                    checkFailureApplications group
                     checkConversionExports
                         (modInfoExports info)
                         datatypes

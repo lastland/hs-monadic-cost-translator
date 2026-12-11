@@ -89,6 +89,9 @@ QC.quickCheck $ \(x :: Int) -> M.fromPure1 doubleM x `M.exactly` \_ _ -> (1 :: I
   operands, whereas `&&` and `||` short-circuit. `cost-translate` restricts `Eq`/`Ord`
   comparisons to primitive scalars (`Int`, `Integer`, `Bool`, `Float`, `Double`, `Char`, `()`) or
   `Scalar`-constrained type variables so comparisons never observe thunk metadata.
+- **Failures**: `error "message"` and `undefined` are supported. Error messages must be string
+  literals; parentheses and type annotations are allowed. Computed `[Char]` messages are
+  rejected with a source-located diagnostic. Unused arguments, fields, and branches stay lazy.
 - **Unsupported**: Lambdas, operator sections, `$`, `deriving`, `newtype`, type synonyms, user
   typeclasses/instances, strict fields, existential/constrained/indexed GADTs, destructuring
   pattern bindings, irrefutable patterns, recursive zero-argument value bindings (tying the

@@ -21,110 +21,15 @@ module BatchedLazyM where
 
 import Data.Kind
 import Data.Proxy
-import Prelude
+import Prelude as UnqualifiedPrelude
 
 import qualified BatchedLazy as Source
 import qualified Memorist.Data.List as L
-import qualified Memorist.Example.List as ML
 import qualified Memorist.Memorist as M
+import qualified Prelude
 import qualified Test.QuickCheck as QC
 
--- ==== Common: sharing and scalar support ====
-
-class Scalar a
-
-instance Scalar Int
-
-instance Scalar Integer
-
-instance Scalar Bool
-
-instance Scalar Float
-
-instance Scalar Double
-
-instance Scalar Char
-
-instance Scalar ()
-
--- ==== Common: foldable support ====
-
-class FoldableT t where
-  foldrT ::
-    M.Th (M.Th a -> M.Th b -> M.MemoristM b)
-    -> M.Th b -> M.Th (t a) -> M.MemoristM b
-  foldlT ::
-    M.Th (M.Th b -> M.Th a -> M.MemoristM b)
-    -> M.Th b -> M.Th (t a) -> M.MemoristM b
-  concatMapT ::
-    M.Th (M.Th a -> M.MemoristM (L.ListT b))
-    -> M.Th (t a) -> M.MemoristM (L.ListT b)
-  concatMapT tf txs
-    = do M.tick
-         callback <- M.lazy
-                       (pure
-                          (\ x rest
-                             -> do f <- M.force tf
-                                   ys <- M.lazy (f x)
-                                   ML.appendM ys rest))
-         nil <- M.lazy (pure L.NilT)
-         foldrT callback nil txs
-
-instance FoldableT L.ListT where
-  foldrT = ML.foldrM
-  foldlT = ML.foldlM
-  concatMapT = ML.concatMapM
-
-instance FoldableT M.MaybeT where
-  foldrT tf z txs
-    = do M.tick
-         xs <- M.force txs
-         case xs of
-           M.NothingT -> M.force z
-           M.JustT x
-             -> do f <- M.force tf
-                   f x z
-  foldlT tf z txs
-    = do M.tick
-         xs <- M.force txs
-         case xs of
-           M.NothingT -> M.force z
-           M.JustT x
-             -> do f <- M.force tf
-                   f z x
-
-instance FoldableT (M.PairT c) where
-  foldrT tf z txs
-    = do M.tick
-         xs <- M.force txs
-         case xs of
-           M.PairT _ x
-             -> do f <- M.force tf
-                   f x z
-  foldlT tf z txs
-    = do M.tick
-         xs <- M.force txs
-         case xs of
-           M.PairT _ x
-             -> do f <- M.force tf
-                   f z x
-
 -- ==== Common: datatype conversion and demand support ====
-
-instance M.Repr Char where
-  type Rep Char = Char
-  reprM = pure
-  abstract c = c
-
-instance M.Demand Char where
-  type Dem Char = Char
-  fullDemand c = c
-
-instance M.LBoundDemand Char where
-  minDemand c = c
-
-instance M.DemandArb Char where
-  arbDemandFrom = pure
 
 class M.Demand a => GeneratedDemand a where
   genDemandBudget :: Int -> a -> QC.Gen (M.Dem a)
@@ -135,7 +40,7 @@ genField ::
   GeneratedDemand a => Int -> M.Th a -> QC.Gen (M.ThD (M.Dem a))
 genField n t
   = if n <= 1 then
-        pure M.Skip
+        Prelude.pure M.Skip
     else
         QC.liftArbitrary (genDemandBudget (n - 2) (M.tval t))
 
@@ -146,7 +51,7 @@ shrinkField t = QC.liftShrink (shrinkDemandCompatible (M.tval t))
 arbitraryField :: QC.Arbitrary a => Int -> QC.Gen (M.ThD a)
 arbitraryField n
   = if n <= 1 then
-        pure M.Skip
+        Prelude.pure M.Skip
     else
         QC.liftArbitrary (QC.resize (n - 2) QC.arbitrary)
 
@@ -165,14 +70,11 @@ instance GeneratedDemand Float where
 instance GeneratedDemand Double where
   genDemandBudget _ = pure
 
-instance GeneratedDemand Char where
-  genDemandBudget _ = pure
-
 instance GeneratedDemand () where
   genDemandBudget _ = pure
 
 instance GeneratedDemand a => GeneratedDemand (L.ListT a) where
-  genDemandBudget _ L.NilT = pure L.NilD
+  genDemandBudget _ L.NilT = Prelude.pure L.NilD
   genDemandBudget n (L.ConsT h t)
     = (L.ConsD <$> genField (n `div` 2) h) <*> genField (n `div` 2) t
   shrinkDemandCompatible (L.ConsT h t) (L.ConsD dh dt)
@@ -181,7 +83,7 @@ instance GeneratedDemand a => GeneratedDemand (L.ListT a) where
   shrinkDemandCompatible _ _ = []
 
 instance GeneratedDemand a => GeneratedDemand (M.MaybeT a) where
-  genDemandBudget _ M.NothingT = pure M.NothingD
+  genDemandBudget _ M.NothingT = Prelude.pure M.NothingD
   genDemandBudget n (M.JustT t) = M.JustD <$> genField n t
   shrinkDemandCompatible (M.JustT t) (M.JustD d)
     = [M.JustD s | s <- shrinkField t d]
@@ -386,20 +288,20 @@ potentialM ::
   forall (a :: Type). M.Th (BatchedT a) -> M.MemoristM Int
 potentialM arg0
   = do (M.tick :: M.MemoristM ())
-       matched' <- M.force arg0
-       case matched' of
+       matched <- M.force arg0
+       case matched of
          BatchedT _ rear
            -> let
                 count :: forall (b :: Type). M.Th (L.ListT b) -> M.MemoristM Int
                 count arg1
                   = do (M.tick :: M.MemoristM ())
-                       matched'' <- M.force arg1
-                       case matched'' of
-                         L.NilT -> pure (0 :: Int)
+                       matched' <- M.force arg1
+                       case matched' of
+                         L.NilT -> Prelude.pure (0 :: Int)
                          L.ConsT _ xs
                            -> do arg2 <- M.lazy (count xs)
                                  rhs <- M.force arg2
-                                 pure ((1 :: Int) + rhs)
+                                 Prelude.pure ((1 :: Int) + rhs)
               in count rear
 
 reverseRearM ::
@@ -408,27 +310,27 @@ reverseRearM rear
   = do (M.tick :: M.MemoristM ())
        let rev arg0 acc
              = do (M.tick :: M.MemoristM ())
-                  matched' <- M.force arg0
-                  case matched' of
+                  matched <- M.force arg0
+                  case matched of
                     L.NilT -> M.force acc
                     L.ConsT x xs
-                      -> do arg3 <- M.lazy (pure (L.ConsT x acc))
+                      -> do arg3 <- M.lazy (Prelude.pure (L.ConsT x acc))
                             rev xs arg3
-       arg1 <- M.lazy (pure L.NilT)
+       arg1 <- M.lazy (Prelude.pure L.NilT)
        rev rear arg1
 
 checkM ::
   forall (a :: Type). M.Th (BatchedT a) -> M.MemoristM (BatchedT a)
 checkM arg0
   = do (M.tick :: M.MemoristM ())
-       matched' <- M.force arg0
-       case matched' of
+       matched <- M.force arg0
+       case matched of
          BatchedT field0 rear
-           -> do matched'' <- M.force field0
-                 case matched'' of
+           -> do matched' <- M.force field0
+                 case matched' of
                    L.NilT
                      -> (BatchedT <$> M.lazy (reverseRearM rear))
-                          <*> M.lazy (pure L.NilT)
+                          <*> M.lazy (Prelude.pure L.NilT)
                    _ -> M.force arg0
 
 dequeueM ::
@@ -437,31 +339,33 @@ dequeueM ::
   -> M.MemoristM (M.MaybeT (M.PairT a (BatchedT a)))
 dequeueM arg0
   = do (M.tick :: M.MemoristM ())
-       matched' <- M.force arg0
-       case matched' of
+       matched <- M.force arg0
+       case matched of
          BatchedT field0 rear
-           -> do matched'' <- M.force field0
-                 case matched'' of
-                   L.NilT -> pure M.NothingT
+           -> do matched' <- M.force field0
+                 case matched' of
+                   L.NilT -> Prelude.pure M.NothingT
                    L.ConsT x front
                      -> M.JustT
                           <$>
                             M.lazy
                               (M.PairT x
-                                 <$> M.lazy (M.lazy (pure (BatchedT front rear)) >>= checkM))
+                                 <$>
+                                   M.lazy (M.lazy (Prelude.pure (BatchedT front rear)) >>= checkM))
 
 enqueueM ::
   forall (a :: Type).
   M.Th (BatchedT a) -> M.Th a -> M.MemoristM (BatchedT a)
 enqueueM arg0 x
   = do (M.tick :: M.MemoristM ())
-       matched' <- M.force arg0
-       case matched' of
+       matched <- M.force arg0
+       case matched of
          BatchedT front rear
            -> do arg0' <- M.lazy
-                            (BatchedT front <$> M.lazy (pure (L.ConsT x rear)))
+                            (BatchedT front <$> M.lazy (Prelude.pure (L.ConsT x rear)))
                  checkM arg0'
 
 emptyM :: forall (a :: Type). M.MemoristM (BatchedT a)
 emptyM
-  = (BatchedT <$> M.lazy (pure L.NilT)) <*> M.lazy (pure L.NilT)
+  = (BatchedT <$> M.lazy (Prelude.pure L.NilT))
+      <*> M.lazy (Prelude.pure L.NilT)

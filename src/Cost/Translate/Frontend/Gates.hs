@@ -5,11 +5,16 @@ module Cost.Translate.Frontend.Gates
     , locatedAt
     , checkRecursiveValues
     , checkSourceExtensions
+    , checkFailureApplications
+    , literalErrorMessage
     ) where
 
-import Control.Monad (unless, when)
+import Control.Monad (unless, void, when)
+import Cost.Translate.Builtins (ValueBuiltin (ErrorValue), builtinValue)
+import Cost.Translate.Callable (expressions, spine)
 import Cost.Translate.Frontend.Syntax (arity)
 import GHC
+import GHC.Data.FastString (unpackFS)
 import GHC.Driver.Session (xopt)
 import GHC.LanguageExtensions.Type qualified as Extension
 import GHC.Types.Basic (RecFlag (..))
@@ -26,6 +31,36 @@ checkImport located =
     unless
         (moduleNameString (unLoc (ideclName (unLoc located))) == "Prelude")
         $ locatedAt (getLocA located) (Left "unsupported import")
+
+checkFailureApplications :: HsGroup GhcRn -> Either String ()
+checkFailureApplications group = mapM_ check (expressions group)
+    where
+        check located = case unLoc located of
+            HsApp {} -> uncurry (application located) (spine located)
+            OpApp _ left operator right ->
+                application located operator [left, right]
+            _ -> Right ()
+        application located function arguments = case unLoc function of
+            HsVar _ name
+                | builtinValue (unLoc name) == Just ErrorValue ->
+                    void (literalErrorMessage (getLocA located) arguments)
+            _ -> Right ()
+
+literalErrorMessage :: SrcSpan -> [LHsExpr GhcRn] -> Either String String
+literalErrorMessage site arguments = case arguments of
+    message : _ | Just text <- literalString message -> Right text
+    _ ->
+        locatedAt site $
+            Left
+                "error supports only directly applied string-literal messages;\
+                \ computed [Char] messages are unsupported"
+
+literalString :: LHsExpr GhcRn -> Maybe String
+literalString located = case unLoc located of
+    HsLit _ (HsString _ text) -> Just (unpackFS text)
+    HsPar _ nested -> literalString nested
+    ExprWithTySig _ nested _ -> literalString nested
+    _ -> Nothing
 
 checkDeclaration :: LHsDecl GhcPs -> Either String ()
 checkDeclaration located = case unLoc located of

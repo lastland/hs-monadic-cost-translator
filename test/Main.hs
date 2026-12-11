@@ -8,6 +8,7 @@ import ClosedLocalComparisonChecks (checkClosedLocalComparisons)
 import Cost.Translate (translateFile)
 import Data.List (intercalate, isInfixOf, isPrefixOf, nub)
 import FixturePolicy (checkFixturePolicy)
+import FailureChecks (checkFailures)
 import GeneratedConstruction (checkGeneratedConstructionSpecimens)
 import GeneratedFunctions (checkGeneratedFunctionSpecimens)
 import HygieneChecks (checkNameHygiene)
@@ -54,6 +55,7 @@ data Group
     | BuiltinSupport
     | BuiltinIdentities
     | BuiltinChar
+    | Failures
 
 groupName :: Group -> String
 groupName (Semantic label _) = label
@@ -74,6 +76,7 @@ groupName NameHygiene = "name-hygiene"
 groupName BuiltinSupport = "builtin-support"
 groupName BuiltinIdentities = "builtin-identities"
 groupName BuiltinChar = "builtin-char"
+groupName Failures = "failures"
 
 main :: IO ()
 main = do
@@ -86,7 +89,7 @@ main = do
     arguments <- getArgs
     cases <- discoverReferenceCases
     let registry = map (uncurry Semantic) cases ++
-            [Diagnostics, WholeModuleFailure, GeneratedModuleNameDiagnostic, ModuleNames, TestSelection, FixturePolicy, ReferenceHarness, GeneratedFunctions, GeneratedConstruction, RuntimeAllocator, ProducerSharing, CapturedKeySharing, SourceScope, NameHygiene, BuiltinSupport, BuiltinIdentities, BuiltinChar]
+            [Diagnostics, WholeModuleFailure, GeneratedModuleNameDiagnostic, ModuleNames, TestSelection, FixturePolicy, ReferenceHarness, GeneratedFunctions, GeneratedConstruction, RuntimeAllocator, ProducerSharing, CapturedKeySharing, SourceScope, NameHygiene, BuiltinSupport, BuiltinIdentities, BuiltinChar, Failures]
         inventory = referenceCases cases
         modes = [("--success", Success), ("--known-failures", KnownFailures), ("--all-references", AllReferences)]
         options = "--list-reference-cases" : map fst modes
@@ -167,6 +170,7 @@ runGroup _ NameHygiene = checkNameHygiene
 runGroup _ BuiltinSupport = checkBuiltinSupport
 runGroup _ BuiltinIdentities = checkBuiltinIdentities
 runGroup _ BuiltinChar = checkBuiltinChar
+runGroup _ Failures = checkFailures
 
 requireEnvironment :: Maybe ReferenceEnvironment -> IO ReferenceEnvironment
 requireEnvironment = maybe (fail "internal error: reference environment was not prepared") pure

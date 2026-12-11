@@ -37,6 +37,7 @@ data Binding
     | Function String Int
     | Adapter O.Expr Int
     | Constructor String Int [Name]
+    | LiteralFailure String
 
 data Env = Env
     { envBindings :: Map.Map Name Binding

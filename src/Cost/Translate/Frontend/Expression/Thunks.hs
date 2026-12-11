@@ -67,6 +67,7 @@ emitVariable env located name =
         Just (Constructor con 0 _) -> Right (O.ret (O.v con))
         Just Constructor {} -> unsupportedExpression located
         Just SpecializedThunks {} -> unsupportedExpression located
+        Just (LiteralFailure message) -> Right (O.ret (failureExpr message))
         Nothing
             | builtinValue name == Just UnitValue ->
                 Right (O.ret (O.tuple []))
@@ -76,9 +77,6 @@ emitVariable env located name =
         Nothing
             | builtinValue name == Just NilValue ->
                 Right (O.ret (O.v "L.NilT"))
-        Nothing
-            | builtinValue name == Just UndefinedValue ->
-                Right (O.ret (failureExpr "source undefined"))
         Nothing ->
             locatedAt (getLocA located) $
                 Left

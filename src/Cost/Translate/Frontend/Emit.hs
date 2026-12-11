@@ -23,7 +23,6 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import GHC
 import GHC.Data.Bag (bagToList)
-import GHC.Data.FastString (unpackFS)
 import GHC.Types.Basic (RecFlag (..))
 
 emitBind :: Env -> LHsBind GhcRn -> Either String O.Decl
@@ -289,28 +288,44 @@ emitExpr env located = case unLoc located of
         let name = actionName env "caseThunk" (getLocA located)
             compile = matchesWith emitMatchBody env (Just scrutinee)
          in withMatchThunk env name scrutinee $ \ref -> compile [ref] matches
-    HsApp {} -> emitApplication located
-    OpApp _ _ operator _ -> emitOperator located operator
+    HsApp {} -> emitApplication env located
+    OpApp _ lhs operator rhs -> emitOperator env located operator [lhs, rhs]
     _ -> unsupportedExpression located
 
 renderPayload :: Env -> Payload -> Either String O.Expr
 renderPayload = emitPayload emitThunk emitExpr
 
-emitApplication :: LHsExpr GhcRn -> Either String O.Expr
-emitApplication located = case unLoc fun of
-    HsVar _ name
-        | builtinValue (unLoc name) == Just ErrorValue
-        , [L _ (HsLit _ (HsString _ text))] <- args ->
-            Right (O.ret (failureExpr (unpackFS text)))
-    HsVar _ name -> unsupportedCall "call" located (unLoc name)
+emitApplication :: Env -> LHsExpr GhcRn -> Either String O.Expr
+emitApplication env located = case unLoc fun of
+    HsVar _ name -> emitNamedFailure "call" env located (unLoc name) args
     _ -> unsupportedExpression located
     where
         (fun, args) = spine located
 
-emitOperator :: LHsExpr GhcRn -> LHsExpr GhcRn -> Either String O.Expr
-emitOperator located operator = case unLoc operator of
-    HsVar _ name -> unsupportedCall "operator" located (unLoc name)
+emitOperator ::
+    Env ->
+    LHsExpr GhcRn ->
+    LHsExpr GhcRn ->
+    [LHsExpr GhcRn] ->
+    Either String O.Expr
+emitOperator env located operator args = case unLoc operator of
+    HsVar _ name -> emitNamedFailure "operator" env located (unLoc name) args
     _ -> unsupportedExpression located
+
+emitNamedFailure ::
+    String ->
+    Env ->
+    LHsExpr GhcRn ->
+    Name ->
+    [LHsExpr GhcRn] ->
+    Either String O.Expr
+emitNamedFailure kind env located name arguments = case resolve env name of
+    Just (LiteralFailure message) -> Right (O.ret (failureExpr message))
+    _
+        | builtinValue name == Just ErrorValue -> do
+            message <- literalErrorMessage (getLocA located) arguments
+            pure (O.ret (failureExpr message))
+    _ -> unsupportedCall kind located name
 
 emitThunk :: Env -> String -> LHsExpr GhcRn -> Either String ([O.Stmt], O.Expr)
 emitThunk env = prepareThunk env emitExpr

@@ -999,8 +999,8 @@ checkGeneratedConstructionSpecimens = do
         mutant <- createTempDirectory directory "discarded-pair-"
         copyFile input (mutant </> "Example.hs")
         text <- readFile output
-        let original = "in pure (M.PairT shared shared)"
-            replacement = "in do { _ <- pure (M.PairT shared shared); first <- M.lazy (M.force shared); second <- M.lazy (M.force shared); pure (M.PairT first second) }"
+        let original = "in Prelude.pure (M.PairT shared shared)"
+            replacement = "in do { _ <- Prelude.pure (M.PairT shared shared); first <- M.lazy (M.force shared); second <- M.lazy (M.force shared); Prelude.pure (M.PairT first second) }"
             mutate line = case stripPrefix original (dropWhile (== ' ') line) of
                 Just suffix -> takeWhile (== ' ') line ++ replacement ++ suffix
                 Nothing -> line
