@@ -10,6 +10,7 @@ import FixturePolicy (checkFixturePolicy)
 import FailureChecks (checkFailures)
 import GeneratedConstruction (checkGeneratedConstructionSpecimens)
 import GeneratedFunctions (checkGeneratedFunctionSpecimens)
+import GrammarProperties (checkGrammarProperties)
 import HygieneChecks (checkNameHygiene)
 import LocalValueChecks (checkLocalValues)
 import ModuleNameChecks (checkModuleNames)
@@ -54,6 +55,7 @@ data Group
     | BuiltinChar
     | Failures
     | LocalValues
+    | GrammarProperties
 
 groupName :: Group -> String
 groupName (Semantic label _) = label
@@ -74,6 +76,7 @@ groupName BuiltinIdentities = "builtin-identities"
 groupName BuiltinChar = "builtin-char"
 groupName Failures = "failures"
 groupName LocalValues = "local-values"
+groupName GrammarProperties = "grammar-properties"
 
 main :: IO ()
 main = do
@@ -86,7 +89,7 @@ main = do
     arguments <- getArgs
     cases <- discoverReferenceCases
     let registry = map (uncurry Semantic) cases ++
-            [Diagnostics, WholeModuleFailure, GeneratedModuleNameDiagnostic, ModuleNames, TestSelection, FixturePolicy, ReferenceHarness, GeneratedFunctions, GeneratedConstruction, RuntimeAllocator, SourceScope, NameHygiene, BuiltinSupport, BuiltinIdentities, BuiltinChar, Failures, LocalValues]
+            [Diagnostics, WholeModuleFailure, GeneratedModuleNameDiagnostic, ModuleNames, TestSelection, FixturePolicy, ReferenceHarness, GeneratedFunctions, GeneratedConstruction, RuntimeAllocator, SourceScope, NameHygiene, BuiltinSupport, BuiltinIdentities, BuiltinChar, Failures, LocalValues, GrammarProperties]
         inventory = referenceCases cases
         modes = [("--success", Success), ("--known-failures", KnownFailures), ("--all-references", AllReferences)]
         options = "--list-reference-cases" : map fst modes
@@ -165,6 +168,7 @@ runGroup _ BuiltinIdentities = checkBuiltinIdentities
 runGroup _ BuiltinChar = checkBuiltinChar
 runGroup _ Failures = checkFailures
 runGroup _ LocalValues = checkLocalValues
+runGroup _ GrammarProperties = checkGrammarProperties
 
 requireEnvironment :: Maybe ReferenceEnvironment -> IO ReferenceEnvironment
 requireEnvironment = maybe (fail "internal error: reference environment was not prepared") pure

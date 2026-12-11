@@ -388,17 +388,17 @@ readNestedM ::
 readNestedM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         MoreT field0
-           -> do matched' <- M.force field0
-                 case matched' of
-                   EndT field1
-                     -> do matched'' <- M.force field1
-                           case matched'' of
-                             L.ConsT x _ -> M.force x
-                             _ -> Prelude.error "source pattern match failure"
-                   _ -> Prelude.error "source pattern match failure"
-         _ -> Prelude.error "source pattern match failure"
+       (case matched of
+          MoreT field0
+            -> do matched' <- M.force field0
+                  (case matched' of
+                     EndT field1
+                       -> do matched'' <- M.force field1
+                             (case matched'' of
+                                L.ConsT x _ -> M.force x
+                                _ -> Prelude.error "source pattern match failure")
+                     _ -> Prelude.error "source pattern match failure")
+          _ -> Prelude.error "source pattern match failure")
 
 sampleM :: M.MemoristM Integer
 sampleM
@@ -424,18 +424,18 @@ treeSumM ::
 treeSumM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         LeafT -> Prelude.pure 0
-         NodeT a l r
-           -> do arg0' <- M.lazy
-                            (do arg3 <- M.lazy (treeSumM l)
-                                aValue <- M.force a
-                                rhs' <- M.force arg3
-                                Prelude.pure (aValue + rhs'))
-                 arg1 <- M.lazy (treeSumM r)
-                 lhs <- M.force arg0'
-                 rhs <- M.force arg1
-                 Prelude.pure (lhs + rhs)
+       (case matched of
+          LeafT -> Prelude.pure 0
+          NodeT a l r
+            -> do arg0' <- M.lazy
+                             (do arg3 <- M.lazy (treeSumM l)
+                                 aValue <- M.force a
+                                 rhs' <- M.force arg3
+                                 Prelude.pure (aValue + rhs'))
+                  arg1 <- M.lazy (treeSumM r)
+                  lhs <- M.force arg0'
+                  rhs <- M.force arg1
+                  Prelude.pure (lhs + rhs))
 
 totalM :: forall (t :: Type). Num t => M.Th t -> M.MemoristM t
 totalM x

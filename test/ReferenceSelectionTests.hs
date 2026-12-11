@@ -3,17 +3,19 @@ module ReferenceSelectionTests (checkReferenceSelection, checkReferenceListing) 
 
 import Control.Monad (unless)
 import Control.Exception (evaluate)
-import Data.List (isInfixOf, isPrefixOf)
+import Data.List (isInfixOf, isPrefixOf, stripPrefix)
 import Data.Maybe (fromMaybe)
 import ReferencePolicy (discoverReferenceCases)
-import ReferenceSelection (referenceCases, caseKey, knownFailures, failureKey, failureReason)
+import ReferenceSelection
+    ( referenceCases, caseKey, knownFailures, failureKey, failureReason
+    , ReferenceMode(AllReferences), selectReferences )
 import Paths_cost_translate (getDataFileName)
 import System.Environment (getEnvironment, getExecutablePath)
 import System.Directory
     ( Permissions(..), createDirectoryIfMissing, findExecutable, getPermissions, setPermissions
     , createDirectoryLink, copyFile )
 import System.Exit (ExitCode(..))
-import System.FilePath ((</>))
+import System.FilePath ((</>), takeFileName)
 import System.IO.Temp (withSystemTempDirectory)
 import System.IO (hGetContents, hGetLine)
 import System.Process
@@ -202,7 +204,8 @@ data CompilerStage = CandidateCompiler | ObserverCompiler | AllocatorCompiler
 
 checkCompilerCrashes :: FilePath -> IO ()
 checkCompilerCrashes executable = do
-    mapM_ (check DuplicateCompiler)
+    inventory <- referenceCases <$> discoverReferenceCases
+    mapM_ (check inventory DuplicateCompiler)
         [("signal resembling rejection", "echo 'Duplicate instance declarations' >&2; kill -TERM \"$$\"")
         ,("raw panic resembling rejection",
           "echo \"ghc: panic! (the 'impossible' happened)\" >&2; " ++
@@ -210,14 +213,18 @@ checkCompilerCrashes executable = do
         ,("versioned panic resembling rejection",
           "echo \"ghc-9.10.3: panic! (the 'impossible' happened)\" >&2; " ++
           "echo 'Duplicate instance declarations' >&2; exit 1")]
-    mapM_ (`check` versionedPanicAfterStdout)
+    mapM_ (\stage -> mapM_ (check inventory stage)
+        [versionedPanicAfterStdout
+        ,("signal after stdout", "printf compiler-progress; kill -TERM \"$$\"")
+        ,("raw panic after stdout",
+          "printf compiler-progress; echo \"ghc: panic! (the 'impossible' happened)\" >&2; exit 1")])
         [ManualWarningCompiler, GeneratedWarningCompiler]
-    check AllocatorCompiler
+    check inventory AllocatorCompiler
         ("versioned panic resembling rejection",
          "echo \"ghc-9.10.3: panic! (the 'impossible' happened)\" >&2; " ++
          "echo 'No instance for MonadState' >&2; exit 1")
-    mapM_ (check ObserverCompiler) [versionedPanicAfterStdout, versionedPanic]
-    mapM_ (check CandidateCompiler)
+    mapM_ (check inventory ObserverCompiler) [versionedPanicAfterStdout, versionedPanic]
+    mapM_ (check inventory CandidateCompiler)
         [("signal", "kill -TERM \"$$\"")
         ,("exit-1 panic", "echo \"ghc: panic! (the 'impossible' happened)\" >&2; exit 1")
         ,versionedPanic
@@ -228,7 +235,7 @@ checkCompilerCrashes executable = do
         ("versioned exit-1 panic", panicCommand)
     versionedPanicAfterStdout =
         ("versioned exit-1 panic after stdout", "printf compiler-progress; " ++ panicCommand)
-    check stage (label, crash) =
+    check inventory stage (label, crash) =
         withSystemTempDirectory "reference-selection-crash-" $ \root -> do
             realGhc <- findExecutable "ghc" >>= maybe (fail "compiler crash test needs ghc") pure
             environment <- getEnvironment
@@ -255,19 +262,42 @@ checkCompilerCrashes executable = do
                 injected =
                     [("PATH", root ++ ":" ++ fromMaybe "" (lookup "PATH" environment))
                     ,("REFERENCE_REAL_GHC", realGhc)]
+                selected = selectReferences AllReferences arguments inventory
+            -- Even a single-case warning control must prove that a later
+            -- registered case is not entered after the fatal compiler fault.
+            childArguments <- case selected of
+                [first] -> case drop 1 (dropWhile ((/= caseKey first) . caseKey) inventory) of
+                    next:_ -> pure ["--all-references", caseKey first, caseKey next]
+                    [] -> fail "compiler crash control needs a following reference case"
+                _ -> pure arguments
             writeFile wrapper (compilerWrapper "\"$REFERENCE_REAL_GHC\" \"$@\""
                 ["case \"$*\" in *" ++ target ++ "*)", "  " ++ crash ++ " ;; esac"]
                 ["exec \"$0.real\" \"$@\""])
             permissions <- getPermissions wrapper
             setPermissions wrapper permissions {executable = True}
             (status, out, err) <- readCreateProcessWithExitCode
-                (proc executable arguments)
+                (proc executable childArguments)
                     {env = Just (injected ++ filter (\(key, _) -> key `notElem` map fst injected) environment)} ""
-            unless (status /= ExitSuccess &&
+            let fatal = takeFileName executable ++ ": reference setup error: "
+                output = lines out
+                starts = [key | line <- output, Just key <- [stripPrefix "Reference case: " line]]
+                -- Optimizer and infrastructure PASS lines are not terminal
+                -- case reports. Only an exact full inventory key completes one.
+                completed = [(verdict, caseKey item) | line <- output, item <- inventory,
+                    verdict <- ["PASS", "FAIL"], line == verdict ++ ": " ++ caseKey item]
+                continuation = ["FAIL: ", "Reference summary:", "Reference policy summary:",
+                    "Recovered known failure:"]
+            unless (status == ExitFailure 1 &&
+                    length (filter (fatal `isPrefixOf`) (lines err)) == 1 &&
                     diagnostic `isInfixOf` err &&
+                    starts == map caseKey (take 1 selected) && null completed &&
+                    not (any (\line -> any (`isPrefixOf` line) continuation) output) &&
+                    not (any (`isInfixOf` err) ["Success case regression", "Known failure remains:", "Failure log:"]) &&
                     (case stage of
                         DuplicateCompiler -> not ("PASS: generated-construction / nominal observer support" `isInfixOf` out)
-                        _ -> not (any (`isInfixOf` out) ["FAIL: ", "PASS: ", "Reference summary:"]) &&
+                        _ -> (case stage of
+                                AllocatorCompiler -> not ("PASS: runtime-allocator /" `isInfixOf` out)
+                                _ -> True) &&
                             length (filter (artifactMessage `isPrefixOf`) (lines out)) == 1)) $
                 fail (context ++ " compiler " ++ label ++ " must stop the suite before later cases\n" ++
                     childResult status out err)

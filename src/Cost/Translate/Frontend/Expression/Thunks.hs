@@ -3,7 +3,6 @@ module Cost.Translate.Frontend.Expression.Thunks
     , emitLiteral
     , annotateAction
     , reuseThunk
-    , scopedAnnotation
     , suspendArgument
     , lazyArguments
     , lazyThunk
@@ -41,21 +40,23 @@ import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import GHC
 import GHC.Types.Name (getOccString, nameModule_maybe)
-import GHC.Types.Name.Occurrence (isTvOcc, occNameString)
-import GHC.Types.Name.Reader (rdrNameOcc)
+import GHC.Types.Name.Occurrence (occNameString)
 import GHC.Utils.Outputable (ppr, showSDocUnsafe)
 
-emitLiteral :: Env -> LHsExpr GhcRn -> HsOverLit GhcRn -> O.Expr
-emitLiteral env located literal =
-    O.ret
-        ( maybe
-            value
-            (O.ann value . O.t)
-            (Map.lookup location (inferredLiterals env))
-        )
+emitLiteral ::
+    Env -> LHsExpr GhcRn -> HsOverLit GhcRn -> Either String O.Expr
+emitLiteral env located literal = case Map.lookup location evidence of
+    Just (ty, rendered) ->
+        let typed = if hasFreeVariables ty then value else O.ann value rendered
+         in Right (O.ret typed)
+    Nothing ->
+        locatedAt
+            (getLocA located)
+            (Left "missing inferred numeric literal type")
     where
         value = O.overLit (ol_val literal)
         location = sourceKey (getLocA located)
+        evidence = inferredExpressions env
 
 emitVariable :: Env -> LHsExpr GhcRn -> Name -> Either String O.Expr
 emitVariable env located name =
@@ -118,22 +119,6 @@ reuseThunk env expression = case unLoc expression of
             expression
             <$> reuseThunk env nested
     _ -> Nothing
-
-scopedAnnotation :: Env -> LHsExpr GhcRn -> Bool
-scopedAnnotation env expression = case unLoc expression of
-    HsPar _ nested -> scopedAnnotation env nested
-    ExprWithTySig _ nested signature ->
-        ( not (hasFreshAnnotationVariables signature)
-            && scopedEvidence expression
-        )
-            || scopedAnnotation env nested
-    _ -> False
-    where
-        scopedEvidence expr = case expressionEvidence env expr of
-            Just (ty, rendered)
-                | hasFreeVariables ty ->
-                    any (isTvOcc . rdrNameOcc) (collect rendered :: [RdrName])
-            _ -> False
 
 suspendArgument :: String -> O.Expr -> ([O.Stmt], O.Expr)
 suspendArgument name action =

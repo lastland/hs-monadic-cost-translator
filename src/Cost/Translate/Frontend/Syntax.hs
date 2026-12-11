@@ -10,6 +10,7 @@ module Cost.Translate.Frontend.Syntax
     , fieldPath
     , stringPattern
     , argumentKey
+    , strictBindNames
     ) where
 
 import Control.Applicative ((<|>))
@@ -25,6 +26,14 @@ import GHC.Types.SrcLoc (BufPos (..), BufSpan (..))
 
 collect :: (Data a, Data b) => b -> [a]
 collect x = maybeToList (cast x) ++ concat (gmapQ collect x)
+
+strictBindNames :: [LHsBind GhcRn] -> [Name]
+strictBindNames bindings =
+    [ unLoc name
+    | L _ (FunBind _ name matches) <- bindings
+    , L _ Match {m_ctxt = FunRhs {mc_strictness = SrcStrict}} <-
+        unLoc (mg_alts matches)
+    ]
 
 identity :: Name -> String
 identity n =

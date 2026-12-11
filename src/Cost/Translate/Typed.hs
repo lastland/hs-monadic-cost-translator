@@ -68,6 +68,7 @@ expressionCores session checked source typed = do
     where
         location = sourceKey . getLocA
         interesting HsVar {} = True
+        interesting HsOverLit {} = True
         interesting ExprWithTySig {} = True
         interesting _ = False
 

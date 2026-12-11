@@ -6,6 +6,7 @@ module Cost.Translate.Frontend.ModulePlan
     , bindingSignature
     ) where
 
+import Cost.Translate.Builtins (runtimeTyCons)
 import Cost.Translate.Datatypes.Constructor (constructors)
 import Cost.Translate.Datatypes.Selectors (selectors)
 import Cost.Translate.Datatypes.Types (renderType)
@@ -13,12 +14,14 @@ import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Evidence (ExpressionEvidence (..))
 import Cost.Translate.Frontend.Gates (bindingError, locatedAt)
 import Cost.Translate.Frontend.NamePlan (NamePlan, planNames)
-import Cost.Translate.Frontend.Resolve (constructorResolver)
+import Cost.Translate.Frontend.Resolve
+    ( constructorResolver
+    , resolvedConstructor
+    )
 import Cost.Translate.Frontend.Signatures (monadicType, translatedSignatureAs)
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Names (generatedName)
 import Cost.Translate.Output qualified as O
-import Cost.Translate.Typed (SourceKey)
 import Data.Data (Data)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -27,14 +30,12 @@ import GHC.Data.Bag (bagToList)
 import GHC.Types.Basic (RecFlag (..))
 
 moduleEnvironment ::
-    Set.Set Name ->
     [TyCon] ->
-    Map.Map SourceKey String ->
     Map.Map Name Type ->
     ExpressionEvidence ->
     HsGroup GhcRn ->
-    Env
-moduleEnvironment strict datatypes literals types evidence group =
+    Either String Env
+moduleEnvironment datatypes types evidence group =
     let expressionTypes =
             Map.fromList
                 [ (location, (ty, rendered))
@@ -50,7 +51,6 @@ moduleEnvironment strict datatypes literals types evidence group =
                         ++ [(n, Function f 1) | (n, f) <- selectors datatypes]
                     )
                 )
-                literals
                 types
                 expressionTypes
                 (certifiedScalars evidence)
@@ -58,19 +58,31 @@ moduleEnvironment strict datatypes literals types evidence group =
                 False
                 []
                 datatypes
-                ( Set.fromList
-                    ( "M.PairT"
-                        : [ generatedName "T" (getName c)
-                          | tc <- datatypes
-                          , [c] <- [tyConDataCons tc]
-                          ]
-                    )
-                )
+                Set.empty
+                []
                 (namesFor env globals group)
-                strict
-     in env
+     in constructorMetadata env
     where
         globals = reservedModuleNames datatypes group
+
+constructorMetadata :: Env -> Either String Env
+constructorMetadata env = do
+    families <- mapM family (sourceDatatypes env ++ runtimeTyCons)
+    pure
+        env
+            { constructorFamilies = families
+            , singleConstructors =
+                Set.unions [cs | cs <- families, Set.size cs == 1]
+            }
+    where
+        family tc = Set.fromList <$> mapM target (tyConDataCons tc)
+        target con =
+            maybe
+                (Left ("missing constructor representation: " ++ identity name))
+                Right
+                (resolvedConstructor env name)
+            where
+                name = getName con
 
 topLevelGroups :: HsGroup GhcRn -> [(RecFlag, [LHsBind GhcRn])]
 topLevelGroups group = case hs_valds group of

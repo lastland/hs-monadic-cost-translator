@@ -5,7 +5,6 @@ module Cost.Translate.Frontend.Patterns
     , totalPattern
     ) where
 
-import Cost.Translate.Datatypes.Constructor (constructors)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Thunks (failureExpr)
 import Cost.Translate.Frontend.Expression.Values (knownValue)
@@ -221,15 +220,7 @@ spanMap _ rest = ([], rest)
 exhaustive :: Env -> [String] -> Bool
 exhaustive env tags =
     any (`Set.member` singleConstructors env) tags
-        || any (all (`elem` tags)) families
+        || any complete (constructorFamilies env)
     where
-        families =
-            [ ["L.NilT", "L.ConsT"]
-            , ["M.NothingT", "M.JustT"]
-            , ["False", "True"]
-            ]
-                ++ [ cs
-                   | tc <- sourceDatatypes env
-                   , let cs = [c | (_, c, _, _) <- constructors [tc]]
-                   , not (null cs)
-                   ]
+        complete family =
+            not (Set.null family) && all (`elem` tags) family

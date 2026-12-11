@@ -1,7 +1,6 @@
 module Cost.Translate.Frontend.Prune (pruneLocals) where
 
-import Cost.Translate.Frontend.Strict (strictBindNames)
-import Cost.Translate.Frontend.Syntax (collect)
+import Cost.Translate.Frontend.Syntax (collect, strictBindNames)
 import Data.Data (Data, cast, gmapT)
 import Data.Graph (graphFromEdges, reachable)
 import Data.List (nub)
@@ -10,10 +9,10 @@ import GHC
 import GHC.Data.Bag (bagToList, listToBag)
 import GHC.Types.Name.Set (elemNameSet)
 
-pruneLocals :: (Data a) => Set.Set Name -> a -> a
-pruneLocals strictValues syntax
+pruneLocals :: (Data a) => a -> a
+pruneLocals syntax
     | Just (HsLet ext locals body) <- cast nested :: Maybe (HsExpr GhcRn)
-    , let kept = keepLocals strictValues body locals
+    , let kept = keepLocals body locals
     , Just result <-
         cast (HsLet ext kept body :: HsExpr GhcRn) =
         result
@@ -21,7 +20,7 @@ pruneLocals strictValues syntax
         cast nested :: Maybe (GRHSs GhcRn (LHsExpr GhcRn))
     , Just result <-
         cast
-            ( GRHSs ext bodies (keepLocals strictValues bodies locals) ::
+            ( GRHSs ext bodies (keepLocals bodies locals) ::
                 GRHSs GhcRn (LHsExpr GhcRn)
             ) =
         result
@@ -29,21 +28,21 @@ pruneLocals strictValues syntax
         cast nested :: Maybe (GRHS GhcRn (LHsExpr GhcRn))
     , Just result <-
         cast
-            ( GRHS ext (pruneGuards strictValues body statements) body ::
+            ( GRHS ext (pruneGuards body statements) body ::
                 GRHS GhcRn (LHsExpr GhcRn)
             ) =
         result
     | otherwise = nested
     where
-        nested = gmapT (pruneLocals strictValues) syntax
+        nested = gmapT pruneLocals syntax
 
 references :: (Data a) => a -> [Name]
 references value =
     [unLoc name | HsVar _ name <- collect value :: [HsExpr GhcRn]]
 
 keepLocals ::
-    (Data a) => Set.Set Name -> a -> HsLocalBinds GhcRn -> HsLocalBinds GhcRn
-keepLocals strict body (HsValBinds ext (XValBindsLR (NValBinds groups sigs))) =
+    (Data a) => a -> HsLocalBinds GhcRn -> HsLocalBinds GhcRn
+keepLocals body (HsValBinds ext (XValBindsLR (NValBinds groups sigs))) =
     HsValBinds ext (XValBindsLR (NValBinds retained sigs))
     where
         bindings = concatMap (bagToList . snd) groups
@@ -55,7 +54,7 @@ keepLocals strict body (HsValBinds ext (XValBindsLR (NValBinds groups sigs))) =
                         nub
                             (filter (`elemNameSet` free) (references matches))
                 ]
-        strictNames = filter (`Set.notMember` strict) (strictBindNames bindings)
+        strictNames = strictBindNames bindings
         live =
             Set.fromList
                 [ name
@@ -72,15 +71,15 @@ keepLocals strict body (HsValBinds ext (XValBindsLR (NValBinds groups sigs))) =
             , let remaining = filter wanted (bagToList bag)
             , not (null remaining)
             ]
-keepLocals _ _ locals = locals
+keepLocals _ locals = locals
 
 pruneGuards ::
-    Set.Set Name -> LHsExpr GhcRn -> [GuardLStmt GhcRn] -> [GuardLStmt GhcRn]
-pruneGuards _ _ [] = []
-pruneGuards strictValues body (L location (LetStmt ext locals) : rest) =
-    let remaining = pruneGuards strictValues body rest
-        kept = keepLocals strictValues (remaining, body) locals
+    LHsExpr GhcRn -> [GuardLStmt GhcRn] -> [GuardLStmt GhcRn]
+pruneGuards _ [] = []
+pruneGuards body (L location (LetStmt ext locals) : rest) =
+    let remaining = pruneGuards body rest
+        kept = keepLocals (remaining, body) locals
      in L location (LetStmt ext kept)
             : remaining
-pruneGuards strictValues body (statement : rest) =
-    statement : pruneGuards strictValues body rest
+pruneGuards body (statement : rest) =
+    statement : pruneGuards body rest

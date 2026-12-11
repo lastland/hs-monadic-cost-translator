@@ -66,7 +66,10 @@ checkFixturePolicy = do
     forM_ ["test/Main.hs", "test/HygieneChecks.hs", "test/GeneratedModules.hs",
            "test/BuiltinChecks.hs", "test/BuiltinHarness.hs", "test/BuiltinCharChecks.hs",
            "test/FailureChecks.hs", "test/LocalValueChecks.hs",
-           "test/local-value-controls/Source.hs", "test/local-value-controls/Client.hs"] $ \file -> do
+           "test/local-value-controls/Source.hs", "test/local-value-controls/Client.hs",
+           "test/GrammarProperties.hs", "test/GrammarPropertyRunner.hs",
+           "test/GrammarPropertySyntax.hs", "test/GrammarPropertyScalars.hs",
+           "test/GrammarPropertyCaller.hs"] $ \file -> do
         problems <- checkFile flags file
         unless (null problems) (fail (unlines problems))
     putStrLn "PASS: fixture-policy / parsed runner writes, exact generated-module writer, static regressions, explicit AST-probe exemption"

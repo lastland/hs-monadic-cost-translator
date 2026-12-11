@@ -45,25 +45,25 @@ mergeM ::
 mergeM xs ys
   = do (M.tick :: M.MemoristM ())
        matched <- M.force xs
-       case matched of
-         L.NilT -> M.force ys
-         _ -> do matched' <- M.force ys
-                 case matched' of
-                   L.NilT -> M.force xs
-                   _ -> do matched'' <- M.force xs
-                           case matched'' of
-                             L.ConsT x xt
-                               -> do matched''' <- M.force ys
-                                     case matched''' of
-                                       L.ConsT y yt
-                                         -> do xValue <- M.force x
-                                               yValue <- M.force y
-                                               if xValue <= yValue then
-                                                   L.ConsT x <$> M.lazy (mergeM xt ys)
-                                               else
-                                                   L.ConsT y <$> M.lazy (mergeM xs yt)
-                                       _ -> Prelude.error "source pattern match failure"
-                             _ -> Prelude.error "source pattern match failure"
+       (case matched of
+          L.NilT -> M.force ys
+          _ -> do matched' <- M.force ys
+                  (case matched' of
+                     L.NilT -> M.force xs
+                     _ -> do matched'' <- M.force xs
+                             (case matched'' of
+                                L.ConsT x xt
+                                  -> do matched''' <- M.force ys
+                                        (case matched''' of
+                                           L.ConsT y yt
+                                             -> do xValue <- M.force x
+                                                   yValue <- M.force y
+                                                   if xValue <= yValue then
+                                                       L.ConsT x <$> M.lazy (mergeM xt ys)
+                                                   else
+                                                       L.ConsT y <$> M.lazy (mergeM xs yt)
+                                           _ -> Prelude.error "source pattern match failure")
+                                _ -> Prelude.error "source pattern match failure")))
 
 mergePairsM ::
   forall (a :: Type).
@@ -73,15 +73,15 @@ mergePairsM arg0
   = do (M.tick :: M.MemoristM ())
        let nextEquation0 = M.force arg0
        matched <- M.force arg0
-       case matched of
-         L.ConsT xs field1
-           -> do matched' <- M.force field1
-                 case matched' of
-                   L.ConsT ys rest
-                     -> (L.ConsT <$> M.lazy (mergeM xs ys))
-                          <*> M.lazy (mergePairsM rest)
-                   _ -> nextEquation0
-         _ -> nextEquation0
+       (case matched of
+          L.ConsT xs field1
+            -> do matched' <- M.force field1
+                  (case matched' of
+                     L.ConsT ys rest
+                       -> (L.ConsT <$> M.lazy (mergeM xs ys))
+                            <*> M.lazy (mergePairsM rest)
+                     _ -> nextEquation0)
+          _ -> nextEquation0)
 
 mergeAllM ::
   forall (a :: Type).
@@ -90,14 +90,14 @@ mergeAllM ::
 mergeAllM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         L.NilT -> Prelude.pure L.NilT
-         L.ConsT xs field1
-           -> do matched'' <- M.force field1
-                 case matched'' of
-                   L.NilT -> M.force xs
-                   _ -> do arg0' <- M.lazy (mergePairsM arg0)
-                           mergeAllM arg0'
+       (case matched of
+          L.NilT -> Prelude.pure L.NilT
+          L.ConsT xs field1
+            -> do matched'' <- M.force field1
+                  (case matched'' of
+                     L.NilT -> M.force xs
+                     _ -> do arg0' <- M.lazy (mergePairsM arg0)
+                             mergeAllM arg0'))
 
 splitM ::
   forall (a :: Type).
@@ -105,12 +105,12 @@ splitM ::
 splitM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         L.NilT -> Prelude.pure L.NilT
-         L.ConsT x xs
-           -> (L.ConsT
-                 <$> M.lazy (L.ConsT x <$> M.lazy (Prelude.pure L.NilT)))
-                <*> M.lazy (splitM xs)
+       (case matched of
+          L.NilT -> Prelude.pure L.NilT
+          L.ConsT x xs
+            -> (L.ConsT
+                  <$> M.lazy (L.ConsT x <$> M.lazy (Prelude.pure L.NilT)))
+                 <*> M.lazy (splitM xs))
 
 mergeSortM ::
   forall (a :: Type).

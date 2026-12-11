@@ -210,13 +210,13 @@ payloadM :: M.Th BoxT -> M.MemoristM Int
 payloadM recordThunk
   = do (M.tick :: M.MemoristM ())
        recordValue <- M.force recordThunk
-       case recordValue of BoxT field0 _ -> M.force field0
+       (case recordValue of BoxT field0 _ -> M.force field0)
 
 ignoredM :: M.Th BoxT -> M.MemoristM Int
 ignoredM recordThunk
   = do (M.tick :: M.MemoristM ())
        recordValue <- M.force recordThunk
-       case recordValue of BoxT _ field1 -> M.force field1
+       (case recordValue of BoxT _ field1 -> M.force field1)
 
 data NestedT (a :: Type)
   = EndT (M.Th a) | MoreT (M.Th (NestedT (M.PairT a a)))
@@ -437,23 +437,23 @@ readMaybeM ::
 readMaybeM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         M.JustT x -> M.force x
-         _ -> Prelude.error "source pattern match failure"
+       (case matched of
+          M.JustT x -> M.force x
+          _ -> Prelude.error "source pattern match failure")
 
 readPairM :: forall (a :: Type). M.Th (NestedT a) -> M.MemoristM a
 readPairM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         MoreT field0
-           -> do matched' <- M.force field0
-                 case matched' of
-                   EndT field1
-                     -> do matched'' <- M.force field1
-                           case matched'' of M.PairT x _ -> M.force x
-                   _ -> Prelude.error "source pattern match failure"
-         _ -> Prelude.error "source pattern match failure"
+       (case matched of
+          MoreT field0
+            -> do matched' <- M.force field0
+                  (case matched' of
+                     EndT field1
+                       -> do matched'' <- M.force field1
+                             (case matched'' of M.PairT x _ -> M.force x)
+                     _ -> Prelude.error "source pattern match failure")
+          _ -> Prelude.error "source pattern match failure")
 
 nestedM :: forall (a :: Type). M.Th a -> M.MemoristM a
 nestedM x
@@ -479,7 +479,7 @@ firstM :: forall (a :: Type). M.Th (PairT a) -> M.MemoristM a
 firstM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of ConstructorT_58_42_58 x _ -> M.force x
+       (case matched of ConstructorT_58_42_58 x _ -> M.force x)
 
 pairedM :: forall (a :: Type). M.Th a -> M.MemoristM a
 pairedM x
@@ -493,7 +493,7 @@ readBoxM :: M.Th BoxT -> M.MemoristM Int
 readBoxM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of BoxT x _ -> (M.force x :: M.MemoristM Int)
+       (case matched of BoxT x _ -> (M.force x :: M.MemoristM Int))
 
 recordedM :: M.Th Int -> M.MemoristM Int
 recordedM x

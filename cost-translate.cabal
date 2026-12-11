@@ -28,7 +28,6 @@ data-files:
     test/generated-functions/*.sh
     test/generated-construction/*.hs
     test/runtime-allocator/*.hs
-    test/constructor-layout-controls/*.hs
     test/local-value-controls/*.hs
 extra-source-files:
     .githooks/pre-commit
@@ -94,7 +93,6 @@ library translator-internal
         Cost.Translate.Frontend.Resolve
         Cost.Translate.Frontend.Sections
         Cost.Translate.Frontend.Signatures
-        Cost.Translate.Frontend.Strict
         Cost.Translate.Frontend.Syntax
         Cost.Translate.Builtins
         Cost.Translate.Datatypes.Assembly
@@ -157,11 +155,7 @@ test-suite cost-translate-test
     main-is:          Main.hs
     other-modules:    ConstructionEvidenceTypes
                      ConstructionConstraintAliases
-                     ConditionChecks
-                     ConstructorLayoutChecks
-                     GeneratedSyntax
                      ModuleNameChecks
-                     PaperScalarChecks
                      FixturePolicy
                      FailureChecks
                      ReferenceSelection
@@ -172,6 +166,11 @@ test-suite cost-translate-test
                      GeneratedModules
                      HygieneChecks
                      LocalValueChecks
+                     GrammarProperties
+                     GrammarPropertyRunner
+                     GrammarPropertySyntax
+                     GrammarPropertyScalars
+                     GrammarPropertyCaller
                      BuiltinChecks
                      BuiltinHarness
                      BuiltinCharChecks
@@ -221,4 +220,5 @@ test-suite cost-translate-test
         ghc-boot-th ==9.10.3,
         ghc-paths,
         process,
-        temporary
+        temporary,
+        QuickCheck ==2.17.1.0

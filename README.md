@@ -132,9 +132,9 @@ QC.quickCheck $ \(x :: Int) -> M.fromPure1 doubleM x `M.exactly` \_ _ -> (1 :: I
 - `examples/` — Pure Haskell sources paired with checked-in `*M.hs` translations
   ([examples guide](examples/README.md)).
 - `hs-pbt/` — Pinned external `MemoristANT` runtime submodule ([runtime contract](docs/runtime.md)).
-- `test/` — Reference value/cost test suite (`test/cases/`), static fixture-policy checks
-  ([reference-policy specimens](test/reference-policy/README.md)), runtime-allocator checks, and
-  Python policy tests.
+- `test/` — Reference value/cost test suite (`test/cases/`), grammar-based property tests,
+  static fixture-policy checks ([reference-policy specimens](test/reference-policy/README.md)),
+  runtime-allocator checks, and Python policy tests.
 - `integration/` — Separate Stack project with external-runtime feasibility probes and runtime
   behavior suites.
 - `scripts/` and `docs/` — Validation/test scripts, [source-check policy](docs/source-policy.md),
@@ -149,8 +149,9 @@ QC.quickCheck $ \(x :: Int) -> M.fromPure1 doubleM x `M.exactly` \_ _ -> (1 :: I
   run the Stack suites via `scripts/stack-test.sh`:
 
 ```sh
-sh scripts/stack-test.sh  # passing reference cases + infrastructure
+sh scripts/stack-test.sh  # passing reference cases, property tests, and infrastructure
 sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="double"
+sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="grammar-properties"
 sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="--all-references"
 sh scripts/stack-test.sh --stack-yaml integration/stack.yaml cost-translate-integration
 ```

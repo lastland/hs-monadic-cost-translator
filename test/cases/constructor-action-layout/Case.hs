@@ -5,7 +5,7 @@ import qualified Example as Source
 import Generated
     ( NestedT(..), PacketT(..), alternatingShortM, alternatingLongM, branchM, computedFieldM, deepM, functionalFieldM, longListM
     , mixedM, negateShortM, negateLongM, queueFieldM, scalarShortM, scalarLongM, sampleM, scopedFieldM
-    , selectorFieldM, shallowM, siblingArgumentsM, unstampedM
+    , selectorFieldM, signedSelectorFieldM, shallowM, siblingArgumentsM, unstampedM
     )
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
@@ -61,11 +61,33 @@ probes =
              [ ("alternating-short/full-run", alternatingShortM), ("alternating-long/full-run", alternatingLongM)
              , ("negate-short/full-run", negateShortM), ("negate-long/full-run", negateLongM)
              , ("scalar-short/full-run", scalarShortM), ("scalar-long/full-run", scalarLongM) ]
-         ] ++ concatMap nestChecks
+         ] ++ signedSelectorChecks ++ concatMap nestChecks
         [ ("shallow", Source.shallow, shallowM), ("deep", Source.deep, deepM)
         , ("long-list", Source.longList, longListM) ]
 
 type Builder = M.Th Int -> M.MemoristM (NestedT (L.ListT Int))
+
+signedSelectorChecks :: [Probe]
+signedSelectorChecks =
+    [ scalarSource "signed-selector-field/full" (sourceField . number) $ \s ->
+        costed (width s + 1) (number s) >>= signedSelectorFieldM >>= selectedField
+    , demanded "signed-selector-field/minimal" (const isPresent) (const M.minDemand) badPacket
+    , demanded "signed-selector-field/skip" (\_ _ -> ()) (\_ _ -> M.Skip)
+        (M.lazy . badPacket)
+    , failure "signed-selector-field/demanded-bad-input/source" $ \_ ->
+        pure (sourceField (error "signed selector input demanded"))
+    , failure "signed-selector-field/demanded-bad-input" (badPacket >=> selectedField)
+    ]
+  where
+    sourceField x = case Source.signedSelectorField x of
+        Just value -> value
+        Nothing -> error "expected signed selector field"
+    badPacket s =
+        costed (width s + 1) (error "signed selector input demanded") >>= signedSelectorFieldM
+    isPresent (M.JustT _) = True
+    isPresent M.NothingT = False
+    selectedField (M.JustT field) = M.force field
+    selectedField M.NothingT = error "expected signed selector field"
 
 nestChecks :: (String, Int -> Source.Nested [Int], Builder) -> [Probe]
 nestChecks (label, source, make) =

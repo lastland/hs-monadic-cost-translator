@@ -70,25 +70,25 @@ namedM arg0
   = do (M.tick :: M.MemoristM ())
        let nextEquation0 = Prelude.pure 4
        matched <- M.force arg0
-       case matched of
-         L.ConsT field0 field1
-           -> do matched' <- M.force field0
-                 if matched' == 'a' then
-                     do matched'' <- M.force field1
-                        case matched'' of
-                          L.ConsT field2 field3
-                            -> do matched''' <- M.force field2
-                                  if matched''' == 'b' then
-                                      do matched'''' <- M.force field3
-                                         case matched'''' of
-                                           L.NilT -> Prelude.pure 3
-                                           _ -> nextEquation0
-                                  else
-                                      nextEquation0
-                          _ -> nextEquation0
-                 else
-                     nextEquation0
-         _ -> nextEquation0
+       (case matched of
+          L.ConsT field0 field1
+            -> do matched' <- M.force field0
+                  if matched' == 'a' then
+                      do matched'' <- M.force field1
+                         (case matched'' of
+                            L.ConsT field2 field3
+                              -> do matched''' <- M.force field2
+                                    if matched''' == 'b' then
+                                        do matched'''' <- M.force field3
+                                           (case matched'''' of
+                                              L.NilT -> Prelude.pure 3
+                                              _ -> nextEquation0)
+                                    else
+                                        nextEquation0
+                            _ -> nextEquation0)
+                  else
+                      nextEquation0
+          _ -> nextEquation0)
 
 tagM :: forall (a :: Type). Num a => M.Th Char -> M.MemoristM a
 tagM arg0
@@ -150,17 +150,17 @@ guardedM x
                           <$> M.lazy (Prelude.pure (Prelude.error "source undefined")))
        let nextEquation0 = Prelude.pure (Prelude.error "source undefined")
        matched <- M.force caseThunk0
-       case matched of
-         L.ConsT h _
-           -> do z <- M.lazy
-                        (do hValue <- M.force h
-                            hValue' <- M.force h
-                            Prelude.pure (hValue + hValue'))
-                 arg5 <- M.lazy (Prelude.pure 0)
-                 zValue <- M.force z
-                 rhs <- M.force arg5
-                 if zValue > rhs then M.force z else nextEquation0
-         _ -> nextEquation0
+       (case matched of
+          L.ConsT h _
+            -> do z <- M.lazy
+                         (do hValue <- M.force h
+                             hValue' <- M.force h
+                             Prelude.pure (hValue + hValue'))
+                  arg5 <- M.lazy (Prelude.pure 0)
+                  zValue <- M.force z
+                  rhs <- M.force arg5
+                  if zValue > rhs then M.force z else nextEquation0
+          _ -> nextEquation0)
 
 chooseM ::
   forall (a :: Type).
@@ -168,16 +168,16 @@ chooseM ::
 chooseM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         L.NilT -> Prelude.pure (Prelude.error "source undefined")
-         L.ConsT y _
-           -> do arg1 <- M.lazy (Prelude.pure 0)
-                 yValue <- M.force y
-                 rhs <- M.force arg1
-                 if yValue < rhs then
-                     Prelude.pure (Prelude.error "source undefined")
-                 else
-                     M.force y
+       (case matched of
+          L.NilT -> Prelude.pure (Prelude.error "source undefined")
+          L.ConsT y _
+            -> do arg1 <- M.lazy (Prelude.pure 0)
+                  yValue <- M.force y
+                  rhs <- M.force arg1
+                  if yValue < rhs then
+                      Prelude.pure (Prelude.error "source undefined")
+                  else
+                      M.force y)
 
 orderedM ::
   forall (a :: Type).

@@ -40,7 +40,6 @@ data Binding
 
 data Env = Env
     { envBindings :: Map.Map Name Binding
-    , inferredLiterals :: Map.Map SourceKey String
     , inferredBindings :: Map.Map Name Type
     , inferredExpressions :: Map.Map SourceKey (Type, O.Ty)
     , scalarEvidence :: Map.Map SourceKey Type
@@ -49,8 +48,8 @@ data Env = Env
     , scalarAliases :: [(Type, Set.Set Name)]
     , sourceDatatypes :: [TyCon]
     , singleConstructors :: Set.Set String
+    , constructorFamilies :: [Set.Set String]
     , namePlan :: NamePlan
-    , strictWhnfValues :: Set.Set Name
     }
 
 lookupEnv :: Name -> Env -> Maybe Binding

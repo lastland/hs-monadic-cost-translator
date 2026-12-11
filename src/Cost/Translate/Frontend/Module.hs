@@ -12,7 +12,6 @@ import Cost.Translate.Frontend.Syntax (arity)
 import Cost.Translate.Names (generatedName)
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Pretty (Section (..))
-import Cost.Translate.Typed (SourceKey)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import GHC
@@ -22,30 +21,35 @@ import GHC.Types.Name.Occurrence (OccName, isDataOcc, isTcOcc)
 emitModule ::
     Bool ->
     Set.Set OccName ->
-    Set.Set Name ->
     String ->
     String ->
     Bool ->
     [TyCon] ->
     Map.Map Name Type ->
-    Map.Map SourceKey String ->
     ExpressionEvidence ->
     HsGroup GhcRn ->
     (Either String (HsModule GhcPs, [Section], [Extension.Extension]), String)
-emitModule char exports strict target src hash dts types lits evidence group =
-    ( moduleResult char exports target src hash env group
-    , moduleLogs constructorEnv group
-    )
+emitModule char exports target src hash dts types evidence group =
+    case moduleEnvironment dts types evidence group of
+        Left diagnostic -> (Left diagnostic, "")
+        Right constructorEnv ->
+            ( moduleResult
+                char
+                exports
+                target
+                src
+                hash
+                (withFunctions constructorEnv)
+                group
+            , moduleLogs constructorEnv group
+            )
     where
-        constructorEnv =
-            moduleEnvironment strict dts lits types evidence group
         binds = concatMap snd (topLevelGroups group)
-        env =
+        withFunctions =
             extendEnv
                 [ (unLoc n, Function (generatedName "M" (unLoc n)) (arity ms))
                 | L _ (FunBind _ n ms) <- binds
                 ]
-                constructorEnv
 
 moduleResult ::
     Bool ->

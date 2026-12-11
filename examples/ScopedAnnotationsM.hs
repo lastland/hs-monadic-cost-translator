@@ -73,7 +73,10 @@ caseFactoryM ::
   (Num a, Eq a, Scalar a) => M.Th a -> M.MemoristM Int
 caseFactoryM arg0
   = do (M.tick :: M.MemoristM ())
-       caseThunk0 <- M.lazy (sharedM :: M.MemoristM a)
+       let caseThunk0Action
+             = do caseThunk0 <- M.lazy (sharedM :: M.MemoristM a)
+                  Prelude.pure caseThunk0
+       caseThunk0 <- caseThunk0Action
        let inner :: forall (a :: Type). M.Th a -> M.MemoristM Int
            inner arg1
              = do (M.tick :: M.MemoristM ())
@@ -92,7 +95,10 @@ guardFactoryM ::
   (Num a, Eq a, Scalar a) => M.Th a -> M.MemoristM Int
 guardFactoryM arg0
   = do (M.tick :: M.MemoristM ())
-       guardThunk0 <- M.lazy (sharedM :: M.MemoristM a)
+       let guardThunk0Action
+             = do guardThunk0 <- M.lazy (sharedM :: M.MemoristM a)
+                  Prelude.pure guardThunk0
+       guardThunk0 <- guardThunk0Action
        let inner :: forall (a :: Type). M.Th a -> M.MemoristM Int
            inner arg1
              = do (M.tick :: M.MemoristM ())
@@ -111,7 +117,10 @@ guardFactoryRenamedM ::
   (Num a, Eq a, Scalar a) => M.Th a -> M.MemoristM Int
 guardFactoryRenamedM arg0
   = do (M.tick :: M.MemoristM ())
-       guardThunk0 <- M.lazy (sharedM :: M.MemoristM a)
+       let guardThunk0Action
+             = do guardThunk0 <- M.lazy (sharedM :: M.MemoristM a)
+                  Prelude.pure guardThunk0
+       guardThunk0 <- guardThunk0Action
        let inner :: forall (b :: Type). M.Th b -> M.MemoristM Int
            inner arg1
              = do (M.tick :: M.MemoristM ())
@@ -133,7 +142,8 @@ ignoreM arg0
 caseParameterM :: forall (a :: Type). M.Th a -> M.MemoristM Int
 caseParameterM x
   = do (M.tick :: M.MemoristM ())
-       let caseThunk0 = (x :: M.Th a)
+       let caseThunk0Action = Prelude.pure (x :: M.Th a)
+       caseThunk0 <- caseThunk0Action
        let inner :: forall (a :: Type). M.Th a -> M.MemoristM Int
            inner arg0
              = do (M.tick :: M.MemoristM ())
@@ -144,7 +154,8 @@ caseParameterM x
 guardParameterM :: forall (a :: Type). M.Th a -> M.MemoristM Int
 guardParameterM x
   = do (M.tick :: M.MemoristM ())
-       let guardThunk0 = (x :: M.Th a)
+       let guardThunk0Action = Prelude.pure (x :: M.Th a)
+       guardThunk0 <- guardThunk0Action
        let inner :: forall (a :: Type). M.Th a -> M.MemoristM Int
            inner arg0
              = do (M.tick :: M.MemoristM ())
@@ -156,7 +167,8 @@ caseParameterRenamedM ::
   forall (a :: Type). M.Th a -> M.MemoristM Int
 caseParameterRenamedM x
   = do (M.tick :: M.MemoristM ())
-       let caseThunk0 = (x :: M.Th a)
+       let caseThunk0Action = Prelude.pure (x :: M.Th a)
+       caseThunk0 <- caseThunk0Action
        let inner :: forall (b :: Type). M.Th b -> M.MemoristM Int
            inner arg0
              = do (M.tick :: M.MemoristM ())

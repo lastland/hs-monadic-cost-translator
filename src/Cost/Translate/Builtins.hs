@@ -9,13 +9,15 @@ module Cost.Translate.Builtins
     , promotedBuiltin
     , scalarBuiltins
     , containerBuiltins
+    , runtimeTyCons
     , visibleArguments
     ) where
 
-import Data.List (find)
+import Data.List (find, nub)
 import GHC (DataCon, Module, Name, TyCon)
 import GHC.Builtin.Names
 import GHC.Builtin.Types
+import GHC.Core.DataCon (dataConTyCon)
 import GHC.Core.TyCon (isVisibleTyConBinder, tyConBinders)
 import GHC.Types.Basic (Boxity (..))
 import GHC.Types.Name (getName, nameModule_maybe, nameOccName)
@@ -26,7 +28,6 @@ data TypeBuiltin = TypeBuiltin
     , builtinSource :: String
     , builtinRepresentation :: Maybe (String, String)
     , builtinScalar :: Bool
-    , builtinNumeric :: Bool
     , builtinKind :: Maybe String
     , builtinArity :: Int
     , builtinChar :: Bool
@@ -35,7 +36,6 @@ data TypeBuiltin = TypeBuiltin
 data ClassBuiltin = ClassBuiltin
     { builtinConstraint :: String
     , builtinComparison :: Bool
-    , builtinFoldable :: Bool
     }
 
 data Primitive = StrictOperator String | Conjunction | Disjunction
@@ -64,20 +64,24 @@ scalarBuiltins = filter builtinScalar typeBuiltins
 containerBuiltins :: [TypeBuiltin]
 containerBuiltins = filter ((> 0) . builtinArity) typeBuiltins
 
+runtimeTyCons :: [TyCon]
+runtimeTyCons =
+    nub [dataConTyCon con | (con, _, Just _) <- constructorBuiltins]
+
 typeBuiltins :: [TypeBuiltin]
 typeBuiltins =
-    [ scalarRow intTyCon "Int" True False
-    , scalarRow integerTyCon "Integer" True False
-    , scalarRow boolTyCon "Bool" False True
-    , scalarRow floatTyCon "Float" True False
-    , scalarRow doubleTyCon "Double" True False
-    , scalarRow charTyCon "Char" False True
-    , scalarRow unitTyCon "()" False False
+    [ scalarRow intTyCon "Int" False
+    , scalarRow integerTyCon "Integer" False
+    , scalarRow boolTyCon "Bool" True
+    , scalarRow floatTyCon "Float" False
+    , scalarRow doubleTyCon "Double" False
+    , scalarRow charTyCon "Char" True
+    , scalarRow unitTyCon "()" False
     , containerRow listTyCon "[]" "L.List" 1
     , containerRow maybeTyCon "Maybe" "M.Maybe" 1
     , containerRow (tupleTyCon Boxed 2) "(,)" "M.Pair" 2
     ]
-        ++ [ TypeBuiltin tc name Nothing False False (Just name) 0 False
+        ++ [ TypeBuiltin tc name Nothing False (Just name) 0 False
            | (tc, name) <-
                 [ (naturalTyCon, "TypeLits.Nat")
                 , (typeSymbolKindCon, "TypeLits.Symbol")
@@ -85,14 +89,13 @@ typeBuiltins =
                 ]
            ]
 
-scalarRow :: TyCon -> String -> Bool -> Bool -> TypeBuiltin
-scalarRow tc name numeric kind =
+scalarRow :: TyCon -> String -> Bool -> TypeBuiltin
+scalarRow tc name kind =
     TypeBuiltin
         tc
         name
         (Just (name, name))
         True
-        numeric
         (if kind then Just name else Nothing)
         0
         (tc == charTyCon)
@@ -104,7 +107,6 @@ containerRow tc source target arity =
         source
         (Just (target ++ "T", target ++ "D"))
         False
-        False
         (Just source)
         arity
         False
@@ -114,7 +116,7 @@ builtinClass name = lookup name classBuiltins
 
 classBuiltins :: [(Name, ClassBuiltin)]
 classBuiltins =
-    [ (name, ClassBuiltin target comparison (name == foldableClassName))
+    [ (name, ClassBuiltin target comparison)
     | (name, target, comparison) <-
         [ (numClassName, "Num", False)
         , (eqClassName, "Eq", True)
@@ -193,7 +195,7 @@ constructorBuiltins =
     [ (nilDataCon, "[]", Just NilValue)
     , (consDataCon, ":", Just ConsValue)
     , (unitDataCon, "()", Just UnitValue)
-    , (tupleDataCon Boxed 2, "(,)", Nothing)
+    , (tupleDataCon Boxed 2, "(,)", Just (LibraryConstructor "M.PairT" 2))
     , (trueDataCon, "Prelude.True", Just (BooleanValue True))
     , (falseDataCon, "Prelude.False", Just (BooleanValue False))
     , (justDataCon, "Prelude.Just", Just (LibraryConstructor "M.JustT" 1))

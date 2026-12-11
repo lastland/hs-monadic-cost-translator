@@ -1,5 +1,6 @@
 module Case (probes) where
 
+import Control.Monad (replicateM_)
 import qualified Example as Source
 import Generated
 import qualified Memorist.Data.List as L
@@ -29,6 +30,20 @@ probes =
     , failure "and needs bottom" (const (withBottom andIfM True))
     , scalar "or skips bottom" (const (withBottom orGuardM True))
     , failure "or needs bottom" (const (withBottom orGuardM False))
+    , failure "known conditions preserve returned bottom/source" $ \_ ->
+        pure (Source.known (error "selected result demanded"))
+    , failure "known conditions preserve returned bottom" $ \_ ->
+        M.fromPure1 knownM (error "selected result demanded" :: Int)
+    , scalarSource "known conditions preserve input cost" (Source.known . number) $ \s ->
+        M.lazy (replicateM_ (width s + 1) M.tick >> pure (number s)) >>= knownM
+    , failure "true first guard still demands shadowed otherwise" $ \_ ->
+        M.fromPure2 shadowedM True (error "second guard demanded" :: Bool)
+    , failure "false first guard still demands fallback condition" $ \_ ->
+        M.fromPure2 shadowedM False (error "fallback condition demanded" :: Bool)
+    ] ++
+    [ scalarSource ("ordered comparison return/" ++ label)
+        (const (Source.threeWay x y)) $ \_ -> M.fromPure2 threeWayM x y
+    | (label, x, y) <- [("less", -2, 3), ("equal", 3, 3), ("greater", 7, -1)]
     ]
 
 -- The tick makes an unnecessary force observable even if the operator never

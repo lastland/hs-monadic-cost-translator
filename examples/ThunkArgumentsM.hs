@@ -209,13 +209,13 @@ firstM :: forall (a :: Type). M.Th (BoxT a) -> M.MemoristM a
 firstM recordThunk
   = do (M.tick :: M.MemoristM ())
        recordValue <- M.force recordThunk
-       case recordValue of BoxT field0 _ -> M.force field0
+       (case recordValue of BoxT field0 _ -> M.force field0)
 
 secondM :: forall (a :: Type). M.Th (BoxT a) -> M.MemoristM a
 secondM recordThunk
   = do (M.tick :: M.MemoristM ())
        recordValue <- M.force recordThunk
-       case recordValue of BoxT _ field1 -> M.force field1
+       (case recordValue of BoxT _ field1 -> M.force field1)
 
 data BoxT (a :: Type) = BoxT (M.Th a) (M.Th a)
 

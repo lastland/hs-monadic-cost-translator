@@ -150,7 +150,7 @@ A generated typeclass (`Scalar`) and its closed instance set that restricts poly
 _Avoid_: Primitive class, comparison witness
 
 **Type Evidence Recovery**:
-The targeted desugaring of selected source expressions (`HsVar` and `ExprWithTySig`) to obtain exact instantiated GHC types without using desugared Core for AST emission.
+The targeted desugaring of selected source expressions (`HsVar`, `HsOverLit`, and `ExprWithTySig`) to obtain exact instantiated GHC types without using desugared Core for AST emission.
 _Avoid_: Type reconstruction, inference extraction
 
 ## Codegen

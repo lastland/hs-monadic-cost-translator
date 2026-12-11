@@ -699,12 +699,12 @@ firstListedM ::
 firstListedM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         HigherT field0
-           -> do matched' <- M.force field0
-                 case matched' of
-                   L.ConsT x _ -> M.force x
-                   _ -> Prelude.error "source pattern match failure"
+       (case matched of
+          HigherT field0
+            -> do matched' <- M.force field0
+                  (case matched' of
+                     L.ConsT x _ -> M.force x
+                     _ -> Prelude.error "source pattern match failure"))
 
 wrapM ::
   forall (a :: Type). M.Th a -> M.MemoristM (HigherT L.ListT a)
@@ -722,12 +722,12 @@ isEmptyM :: M.Th (FixT L.ListT) -> M.MemoristM Bool
 isEmptyM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         InT field0
-           -> do matched' <- M.force field0
-                 case matched' of
-                   L.NilT -> (Prelude.pure True :: M.MemoristM Bool)
-                   L.ConsT _ _ -> (Prelude.pure False :: M.MemoristM Bool)
+       (case matched of
+          InT field0
+            -> do matched' <- M.force field0
+                  (case matched' of
+                     L.NilT -> (Prelude.pure True :: M.MemoristM Bool)
+                     L.ConsT _ _ -> (Prelude.pure False :: M.MemoristM Bool)))
 
 rollM ::
   forall (f :: Type -> Type).

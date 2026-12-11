@@ -36,12 +36,18 @@ polymorphicM ::
   M.Th t -> M.MemoristM (M.PairT (L.ListT Int) (L.ListT Bool))
 polymorphicM arg0
   = do (M.tick :: M.MemoristM ())
-       caseThunk0 <- M.lazy
-                       ((sharedEmptyM :: M.MemoristM (L.ListT Int)) ::
-                          M.MemoristM (L.ListT Int))
-       caseThunk1 <- M.lazy
-                       ((sharedEmptyM :: M.MemoristM (L.ListT Bool)) ::
-                          M.MemoristM (L.ListT Bool))
+       let caseThunk0Action
+             = do caseThunk0 <- M.lazy
+                                  ((sharedEmptyM :: M.MemoristM (L.ListT Int)) ::
+                                     M.MemoristM (L.ListT Int))
+                  Prelude.pure caseThunk0
+       caseThunk0 <- caseThunk0Action
+       let caseThunk1Action
+             = do caseThunk1 <- M.lazy
+                                  ((sharedEmptyM :: M.MemoristM (L.ListT Bool)) ::
+                                     M.MemoristM (L.ListT Bool))
+                  Prelude.pure caseThunk1
+       caseThunk1 <- caseThunk1Action
        Prelude.pure
          (M.PairT
             (caseThunk0 :: M.Th (L.ListT Int))
@@ -115,8 +121,11 @@ sameCaseM ::
   forall (t :: Type). M.Th t -> M.MemoristM (M.PairT Int Int)
 sameCaseM arg0
   = do (M.tick :: M.MemoristM ())
-       caseThunk0 <- M.lazy
-                       ((sharedM :: M.MemoristM Int) :: M.MemoristM Int)
+       let caseThunk0Action
+             = do caseThunk0 <- M.lazy
+                                  ((sharedM :: M.MemoristM Int) :: M.MemoristM Int)
+                  Prelude.pure caseThunk0
+       caseThunk0 <- caseThunk0Action
        (M.PairT
           <$> M.lazy ((sharedM :: M.MemoristM Int) :: M.MemoristM Int))
          <*> Prelude.pure (caseThunk0 :: M.Th Int)
@@ -125,8 +134,11 @@ sameGuardM ::
   forall (t :: Type). M.Th t -> M.MemoristM (M.PairT Int Int)
 sameGuardM arg0
   = do (M.tick :: M.MemoristM ())
-       guardThunk0 <- M.lazy
-                        ((sharedM :: M.MemoristM Int) :: M.MemoristM Int)
+       let guardThunk0Action
+             = do guardThunk0 <- M.lazy
+                                   ((sharedM :: M.MemoristM Int) :: M.MemoristM Int)
+                  Prelude.pure guardThunk0
+       guardThunk0 <- guardThunk0Action
        (M.PairT
           <$> M.lazy ((sharedM :: M.MemoristM Int) :: M.MemoristM Int))
          <*> Prelude.pure (guardThunk0 :: M.Th Int)
@@ -135,8 +147,11 @@ differentM ::
   forall (t :: Type). M.Th t -> M.MemoristM (M.PairT Int Integer)
 differentM arg0
   = do (M.tick :: M.MemoristM ())
-       guardThunk0 <- M.lazy
-                        ((sharedM :: M.MemoristM Integer) :: M.MemoristM Integer)
+       let guardThunk0Action
+             = do guardThunk0 <- M.lazy
+                                   ((sharedM :: M.MemoristM Integer) :: M.MemoristM Integer)
+                  Prelude.pure guardThunk0
+       guardThunk0 <- guardThunk0Action
        (M.PairT
           <$> M.lazy ((sharedM :: M.MemoristM Int) :: M.MemoristM Int))
          <*> Prelude.pure (guardThunk0 :: M.Th Integer)
@@ -145,15 +160,17 @@ guardAnnotatedM ::
   forall (a :: Type). M.Th a -> M.MemoristM (M.PairT a a)
 guardAnnotatedM x
   = do (M.tick :: M.MemoristM ())
-       (let guardThunk0 = (x :: M.Th a)
-        in Prelude.pure (M.PairT x guardThunk0))
+       let guardThunk0Action = Prelude.pure (x :: M.Th a)
+       guardThunk0 <- guardThunk0Action
+       Prelude.pure (M.PairT x guardThunk0)
 
 annotatedM ::
   forall (a :: Type). M.Th a -> M.MemoristM (M.PairT a a)
 annotatedM x
   = do (M.tick :: M.MemoristM ())
-       (let caseThunk0 = (x :: M.Th a)
-        in Prelude.pure (M.PairT x caseThunk0))
+       let caseThunk0Action = Prelude.pure (x :: M.Th a)
+       caseThunk0 <- caseThunk0Action
+       Prelude.pure (M.PairT x caseThunk0)
 
 guardAsM :: forall (a :: Type). M.Th a -> M.MemoristM (M.PairT a a)
 guardAsM x

@@ -37,9 +37,9 @@ guardedVariableM flag xs
                      ignoreList (whole :: M.Th (L.ListT Int))
                  else
                      do matched <- M.force whole
-                        case matched of
-                          L.NilT -> Prelude.pure (0 :: Int)
-                          L.ConsT y _ -> (M.force y :: M.MemoristM Int)
+                        (case matched of
+                           L.NilT -> Prelude.pure (0 :: Int)
+                           L.ConsT y _ -> (M.force y :: M.MemoristM Int))
         in pick (xs :: M.Th (L.ListT Int)))
 
 guardedWildcardM ::
@@ -55,33 +55,33 @@ guardedWildcardM flag xs
                      Prelude.pure (7 :: Int)
                  else
                      do matched <- M.force arg0
-                        case matched of
-                          L.NilT -> Prelude.pure (0 :: Int)
-                          L.ConsT y _ -> (M.force y :: M.MemoristM Int)
+                        (case matched of
+                           L.NilT -> Prelude.pure (0 :: Int)
+                           L.ConsT y _ -> (M.force y :: M.MemoristM Int))
         in pick (xs :: M.Th (L.ListT Int)))
 
 headValueM :: M.Th (L.ListT Int) -> M.MemoristM Int
 headValueM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         L.NilT -> Prelude.pure (0 :: Int)
-         L.ConsT y _ -> (M.force y :: M.MemoristM Int)
+       (case matched of
+          L.NilT -> Prelude.pure (0 :: Int)
+          L.ConsT y _ -> (M.force y :: M.MemoristM Int))
 
 variableM :: M.Th Bool -> M.Th (L.ListT Int) -> M.MemoristM Int
 variableM arg0 arg1
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg1
-       case matched of
-         L.NilT -> Prelude.pure (0 :: Int)
-         _ -> do condition0 <- M.force (arg0 :: M.Th Bool)
-                 if condition0 then
-                     headValueM (arg1 :: M.Th (L.ListT Int))
-                 else
-                     do matched' <- M.force arg1
-                        case matched' of
-                          L.ConsT y _ -> (M.force y :: M.MemoristM Int)
-                          _ -> Prelude.error "source pattern match failure"
+       (case matched of
+          L.NilT -> Prelude.pure (0 :: Int)
+          _ -> do condition0 <- M.force (arg0 :: M.Th Bool)
+                  if condition0 then
+                      headValueM (arg1 :: M.Th (L.ListT Int))
+                  else
+                      do matched' <- M.force arg1
+                         (case matched' of
+                            L.ConsT y _ -> (M.force y :: M.MemoristM Int)
+                            _ -> Prelude.error "source pattern match failure"))
 
 wildcardM :: M.Th Bool -> M.Th (L.ListT Int) -> M.MemoristM Int
 wildcardM flag arg0
@@ -91,9 +91,9 @@ wildcardM flag arg0
            Prelude.pure (7 :: Int)
        else
            do matched <- M.force arg0
-              case matched of
-                L.NilT -> Prelude.pure (0 :: Int)
-                L.ConsT y _ -> (M.force y :: M.MemoristM Int)
+              (case matched of
+                 L.NilT -> Prelude.pure (0 :: Int)
+                 L.ConsT y _ -> (M.force y :: M.MemoristM Int))
 
 negativeM :: M.Th Int -> M.MemoristM Bool
 negativeM x
@@ -111,14 +111,14 @@ chooseM :: M.Th (L.ListT Int) -> M.MemoristM Int
 chooseM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         L.NilT -> Prelude.pure (0 :: Int)
-         L.ConsT y _
-           -> do condition <- positiveM (y :: M.Th Int)
-                 if condition then
-                     (M.force y :: M.MemoristM Int)
-                 else
-                     Prelude.pure (0 :: Int)
+       (case matched of
+          L.NilT -> Prelude.pure (0 :: Int)
+          L.ConsT y _
+            -> do condition <- positiveM (y :: M.Th Int)
+                  if condition then
+                      (M.force y :: M.MemoristM Int)
+                  else
+                      Prelude.pure (0 :: Int))
 
 orderedM :: M.Th Int -> M.MemoristM Int
 orderedM x
@@ -135,29 +135,32 @@ repeatedM :: M.Th (L.ListT Int) -> M.MemoristM Int
 repeatedM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         L.NilT -> Prelude.pure (0 :: Int)
-         L.ConsT y _
-           -> do condition <- positiveM (y :: M.Th Int)
-                 if condition then
-                     (M.force y :: M.MemoristM Int)
-                 else
-                     do condition <- negativeM (y :: M.Th Int)
-                        if condition then
-                            do yValue <- M.force (y :: M.Th Int)
-                               Prelude.pure ((0 :: Int) - yValue)
-                        else
-                            Prelude.pure (0 :: Int)
+       (case matched of
+          L.NilT -> Prelude.pure (0 :: Int)
+          L.ConsT y _
+            -> do condition <- positiveM (y :: M.Th Int)
+                  if condition then
+                      (M.force y :: M.MemoristM Int)
+                  else
+                      do condition <- negativeM (y :: M.Th Int)
+                         if condition then
+                             do yValue <- M.force (y :: M.Th Int)
+                                Prelude.pure ((0 :: Int) - yValue)
+                         else
+                             Prelude.pure (0 :: Int))
 
 fallthroughM :: M.Th Int -> M.Th (L.ListT Int) -> M.MemoristM Int
 fallthroughM n arg0
   = do (M.tick :: M.MemoristM ())
        let nextEquation1 = (M.force n :: M.MemoristM Int)
        matched <- M.force arg0
-       case matched of
-         L.NilT
-           -> do condition <- positiveM (n :: M.Th Int)
-                 if condition then (M.force n :: M.MemoristM Int) else nextEquation1
-         L.ConsT y _
-           -> do condition <- positiveM (y :: M.Th Int)
-                 if condition then (M.force y :: M.MemoristM Int) else nextEquation1
+       (case matched of
+          L.NilT
+            -> do condition <- positiveM (n :: M.Th Int)
+                  if condition then (M.force n :: M.MemoristM Int) else nextEquation1
+          L.ConsT y _
+            -> do condition <- positiveM (y :: M.Th Int)
+                  if condition then
+                      (M.force y :: M.MemoristM Int)
+                  else
+                      nextEquation1)

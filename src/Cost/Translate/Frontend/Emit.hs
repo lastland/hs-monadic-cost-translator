@@ -3,6 +3,7 @@ module Cost.Translate.Frontend.Emit (emitBind) where
 import Control.Monad (unless, void)
 import Cost.Translate.Builtins (ValueBuiltin (ErrorValue), builtinValue)
 import Cost.Translate.Callable (spine)
+import Cost.Translate.Frontend.Allocation (freshPrimed)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Conditions
 import Cost.Translate.Frontend.Expression.Constructors
@@ -199,7 +200,7 @@ emitExpr env located
     | Just act <- returningCondition emitThunk emitExpr env located = act
     | Just act <- emitCallOrConstruction env emitExpr located = act
 emitExpr env located = case unLoc located of
-    HsOverLit _ literal -> Right (emitLiteral env located literal)
+    HsOverLit _ literal -> emitLiteral env located literal
     HsLit _ (HsChar _ c) -> Right (O.ret (O.char c))
     HsVar _ name
         | Just (_, value) <- knownValue env located -> Right (O.ret value)
@@ -265,6 +266,16 @@ withMatchThunk ::
     Either String O.Expr
 withMatchThunk env name located finish = do
     (statements, reference) <- emitThunk env name located
-    if null statements && scopedAnnotation env located
-        then O.letE [O.val name [] reference] <$> finish (O.v name)
+    if signed located
+        then do
+            body <- finish (O.v name)
+            let occupied = occupiedNames env <> usedNames body
+                action = freshPrimed occupied (name ++ "Action")
+                binding = O.val action [] (O.doE statements (O.ret reference))
+            pure (O.letE [binding] (O.doE [O.bind name (O.v action)] body))
         else O.doE statements <$> finish reference
+    where
+        signed expression = case unLoc expression of
+            HsPar _ nested -> signed nested
+            ExprWithTySig {} -> True
+            _ -> False

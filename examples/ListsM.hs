@@ -51,35 +51,35 @@ instance FoldableT M.MaybeT where
   foldrT tf z txs
     = do M.tick
          xs <- M.force txs
-         case xs of
-           M.NothingT -> M.force z
-           M.JustT x
-             -> do f <- M.force tf
-                   f x z
+         (case xs of
+            M.NothingT -> M.force z
+            M.JustT x
+              -> do f <- M.force tf
+                    f x z)
   foldlT tf z txs
     = do M.tick
          xs <- M.force txs
-         case xs of
-           M.NothingT -> M.force z
-           M.JustT x
-             -> do f <- M.force tf
-                   f z x
+         (case xs of
+            M.NothingT -> M.force z
+            M.JustT x
+              -> do f <- M.force tf
+                    f z x)
 
 instance FoldableT (M.PairT c) where
   foldrT tf z txs
     = do M.tick
          xs <- M.force txs
-         case xs of
-           M.PairT _ x
-             -> do f <- M.force tf
-                   f x z
+         (case xs of
+            M.PairT _ x
+              -> do f <- M.force tf
+                    f x z)
   foldlT tf z txs
     = do M.tick
          xs <- M.force txs
-         case xs of
-           M.PairT _ x
-             -> do f <- M.force tf
-                   f z x
+         (case xs of
+            M.PairT _ x
+              -> do f <- M.force tf
+                    f z x)
 
 -- ==== Module-specific: translated bindings from Lists ====
 
@@ -102,11 +102,11 @@ reverseAccM xs
        let rev arg0 acc
              = do (M.tick :: M.MemoristM ())
                   matched <- M.force arg0
-                  case matched of
-                    L.NilT -> M.force acc
-                    L.ConsT y ys
-                      -> do arg3 <- M.lazy (Prelude.pure (L.ConsT y acc))
-                            rev ys arg3
+                  (case matched of
+                     L.NilT -> M.force acc
+                     L.ConsT y ys
+                       -> do arg3 <- M.lazy (Prelude.pure (L.ConsT y acc))
+                             rev ys arg3)
        arg1 <- M.lazy (Prelude.pure L.NilT)
        rev xs arg1
 
@@ -116,21 +116,21 @@ appendM ::
 appendM arg0 ys
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         L.NilT -> M.force ys
-         L.ConsT x xs -> L.ConsT x <$> M.lazy (appendM xs ys)
+       (case matched of
+          L.NilT -> M.force ys
+          L.ConsT x xs -> L.ConsT x <$> M.lazy (appendM xs ys))
 
 reverseNaiveM ::
   forall (a :: Type). M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
 reverseNaiveM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         L.NilT -> Prelude.pure L.NilT
-         L.ConsT x xs
-           -> do arg0' <- M.lazy (reverseNaiveM xs)
-                 arg1 <- M.lazy (L.ConsT x <$> M.lazy (Prelude.pure L.NilT))
-                 appendM arg0' arg1
+       (case matched of
+          L.NilT -> Prelude.pure L.NilT
+          L.ConsT x xs
+            -> do arg0' <- M.lazy (reverseNaiveM xs)
+                  arg1 <- M.lazy (L.ConsT x <$> M.lazy (Prelude.pure L.NilT))
+                  appendM arg0' arg1)
 
 concatRightM ::
   forall (a :: Type).
@@ -169,13 +169,13 @@ takeM n arg0
            Prelude.pure L.NilT
        else
            do matched <- M.force arg0
-              case matched of
-                L.NilT -> Prelude.pure L.NilT
-                L.ConsT x xs
-                  -> L.ConsT x
-                       <$>
-                         (do arg4 <- M.lazy (Prelude.pure (nValue - (1 :: Int)))
-                             M.lazy (takeM arg4 xs))
+              (case matched of
+                 L.NilT -> Prelude.pure L.NilT
+                 L.ConsT x xs
+                   -> L.ConsT x
+                        <$>
+                          (do arg4 <- M.lazy (Prelude.pure (nValue - (1 :: Int)))
+                              M.lazy (takeM arg4 xs)))
 
 repeatM :: forall (a :: Type). M.Th a -> M.MemoristM (L.ListT a)
 repeatM x
@@ -193,13 +193,13 @@ secondM :: forall (a :: Type). M.Th (L.ListT a) -> M.MemoristM a
 secondM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         L.ConsT _ field0
-           -> do matched' <- M.force field0
-                 case matched' of
-                   L.ConsT x _ -> M.force x
-                   _ -> Prelude.error "source pattern match failure"
-         _ -> Prelude.error "source pattern match failure"
+       (case matched of
+          L.ConsT _ field0
+            -> do matched' <- M.force field0
+                  (case matched' of
+                     L.ConsT x _ -> M.force x
+                     _ -> Prelude.error "source pattern match failure")
+          _ -> Prelude.error "source pattern match failure")
 
 streamM ::
   forall (t :: Type). Num t => M.Th t -> M.MemoristM (L.ListT t)

@@ -11,7 +11,6 @@ import Cost.Translate.Frontend.Expression.ConstructorSites
     , fieldActionKeys
     )
 import Cost.Translate.Frontend.Match.Paths
-import Cost.Translate.Frontend.Strict (strictBindNames)
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Primitive (saturatedPrimitive)
 import Data.Data (Data)

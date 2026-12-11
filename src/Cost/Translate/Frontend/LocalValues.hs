@@ -15,7 +15,6 @@ import Cost.Translate.Frontend.Gates
 import Cost.Translate.Frontend.NamePlan (NamePlan (..))
 import Cost.Translate.Frontend.Resolve (remainingArity)
 import Cost.Translate.Frontend.Signatures
-import Cost.Translate.Frontend.Strict (strictBindNames)
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Validation (closedScalar)
@@ -23,12 +22,6 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (maybeToList)
 import Data.Set qualified as Set
 import GHC
-import GHC.Core.TyCo.Rep (scaledThing)
-import GHC.Core.Type
-    ( isPredTy
-    , splitForAllTyVars
-    , splitFunTys
-    )
 import GHC.Data.Bag (bagToList)
 import GHC.Types.Name.Occurrence (occNameString)
 import GHC.Types.Name.Reader (rdrNameOcc)
@@ -59,19 +52,6 @@ localSignatures env (XValBindsLR (NValBinds groups sigs)) = do
     pure (Map.fromList signatures)
 localSignatures _ _ = Right Map.empty
 
-strictLocalValue :: Env -> LHsBind GhcRn -> Name -> Maybe Type -> Bool
-strictLocalValue scope binding name bindingType =
-    name `elem` strictBindNames [binding]
-        && name `Set.notMember` strictWhnfValues scope
-        && case bindingType of
-            Just ty ->
-                not
-                    ( any
-                        (isPredTy . scaledThing)
-                        (fst (splitFunTys (snd (splitForAllTyVars ty))))
-                    )
-            Nothing -> False
-
 withLocalThunk ::
     Env ->
     LHsBind GhcRn ->
@@ -81,7 +61,7 @@ withLocalThunk ::
     (Env -> Either String O.Expr) ->
     Either String O.Expr
 withLocalThunk scope binding name bindingType reference done
-    | strictLocalValue scope binding name bindingType = do
+    | name `elem` strictBindNames [binding] = do
         value <-
             maybe
                 (Left "missing strict local name")

@@ -45,15 +45,15 @@ insertM ::
 insertM x ys
   = do (M.tick :: M.MemoristM ())
        matched <- M.force ys
-       case matched of
-         L.NilT -> L.ConsT x <$> M.lazy (Prelude.pure L.NilT)
-         L.ConsT y rest
-           -> do xValue <- M.force x
-                 yValue <- M.force y
-                 if xValue <= yValue then
-                     Prelude.pure (L.ConsT x ys)
-                 else
-                     L.ConsT y <$> M.lazy (insertM x rest)
+       (case matched of
+          L.NilT -> L.ConsT x <$> M.lazy (Prelude.pure L.NilT)
+          L.ConsT y rest
+            -> do xValue <- M.force x
+                  yValue <- M.force y
+                  if xValue <= yValue then
+                      Prelude.pure (L.ConsT x ys)
+                  else
+                      L.ConsT y <$> M.lazy (insertM x rest))
 
 insertionSortM ::
   forall (a :: Type).
@@ -61,8 +61,8 @@ insertionSortM ::
 insertionSortM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         L.NilT -> Prelude.pure L.NilT
-         L.ConsT x xs
-           -> do arg1 <- M.lazy (insertionSortM xs)
-                 insertM x arg1
+       (case matched of
+          L.NilT -> Prelude.pure L.NilT
+          L.ConsT x xs
+            -> do arg1 <- M.lazy (insertionSortM xs)
+                  insertM x arg1)

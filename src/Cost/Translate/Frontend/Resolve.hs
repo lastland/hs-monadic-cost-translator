@@ -53,6 +53,7 @@ resolvedConstructor env name
     | Just (Constructor con _ _) <- resolve env name = Just con
     | Just ConsValue <- builtinValue name = Just "L.ConsT"
     | Just NilValue <- builtinValue name = Just "L.NilT"
+    | Just UnitValue <- builtinValue name = Just "()"
     | Just (BooleanValue value) <- builtinValue name = Just (show value)
     | otherwise = Nothing
 

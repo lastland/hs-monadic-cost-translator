@@ -1,19 +1,8 @@
 module GeneratedChecks (checkGeneratedArtifacts, checkScopedRenamingSources) where
 
-import ConditionChecks (checkConditionOutput)
-import ConstructorLayoutChecks (checkConstructorLayout)
 import Control.Monad (unless, when)
 import Data.Char (isSpace)
-import Data.List (isInfixOf, isPrefixOf, sort, tails)
-import GHC
-    ( GhcPs, HsExpr(..), LHsExpr, MatchGroup(..), Match(..), Pat(..), HsDoFlavour(..), StmtLR(..)
-    , moduleNameString, unLoc
-    )
-import GHC.Types.Name.Occurrence (occNameString)
-import GHC.Types.Name.Reader (RdrName(..), rdrNameOcc)
-import GHC.Types.SrcLoc (GenLocated(..))
-import GeneratedSyntax (bareExpression, collectAst, expressionVariable, generatedBindings, terminalExpression)
-import PaperScalarChecks (checkPaperScalarOutput)
+import Data.List (isInfixOf, isPrefixOf, sort)
 import Paths_cost_translate (getDataFileName)
 import qualified ReferenceRunner
 import ReferenceFailure (fatalSetupFailure, ExternalDiagnostic(..), externalFailure)
@@ -30,14 +19,6 @@ checkGeneratedArtifacts label artifacts = do
     case label of
         "generated-warnings" -> checkGeneratedWarnings root
         "generated-warnings-minimal" -> checkMinimalWarnings root
-        "ordered-equations-and-conjunctive-guards" -> listInspection "chooseM"
-        "manual-constructor-equations" -> mapM_ listInspection ["chooseM", "repeatedM"]
-        "ordered-match-columns" -> checkParameterInspection output "chooseM" 2 ["JustT", "NothingT"]
-        "direct-primitive-conditions" -> generatedBindings output >>= checkConditionOutput
-        "constructor-action-layout" -> generatedBindings output >>= checkConstructorLayout
-        "paper-strict-scalars" -> generatedBindings output >>= checkPaperScalarOutput
-        "anf-demand" -> checkTerminalDoBlocks output "chooseM"
-        "manual-terminal-do" -> mapM_ (checkTerminalDoBlocks output) ["chooseM", "localM"]
         "pattern-scaling" -> do
             generated <- readFile output
             unless (length generated < 40000) $
@@ -52,7 +33,6 @@ checkGeneratedArtifacts label artifacts = do
   where
     root = ReferenceRunner.generatedDirectory artifacts
     output = root </> "Generated.hs"
-    listInspection target = checkParameterInspection output target 1 ["NilT", "ConsT"]
 
 -- Check maintained example sources separately. Generated-output warning checks
 -- retain their existing, explicitly bounded generated-warnings* scope.
@@ -75,56 +55,6 @@ checkManualSourceWarnings artifacts = do
     ReferenceRunner.checkProcessCrash linted (lintOut ++ lintErr)
     unless (linted == ExitSuccess) $
         externalFailure CompilationDiagnostic "manual source lint check failed" (lintOut ++ lintErr)
-
--- Follow the selected parameter's force to its result binder. A case on a
--- field or another argument of the same type is a different inspection.
-checkParameterInspection :: FilePath -> String -> Int -> [String] -> IO ()
-checkParameterInspection output target position constructors = do
-    select <- generatedBindings output
-    binding <- select target
-    let label = target ++ ", parameter " ++ show position
-    parameter <- case drop (position - 1) (m_pats binding) of
-        L _ (VarPat _ name) : _ -> pure (unLoc name)
-        _ -> fail (label ++ ": expected a named parameter")
-    let expressions = collectAst (m_grhss binding) :: [HsExpr GhcPs]
-        forces = length (filter ((== Just parameter) . forcedVariable) expressions)
-        caseHeads =
-            [ [occNameString (rdrNameOcc (unLoc name)) | L _ alt <- unLoc (mg_alts matches),
-                   [L _ (ConPat _ name _)] <- [m_pats alt]]
-            | HsDo _ (DoExpr Nothing) statements <- expressions
-            , L _ (BindStmt _ (L _ (VarPat _ result)) action) : rest <- tails (unLoc statements)
-            , forcedVariable (bareExpression action) == Just parameter
-            , HsCase _ subject matches <- collectAst rest :: [HsExpr GhcPs]
-            , expressionVariable subject == Just (unLoc result)
-            ]
-    unless (forces == 1 && map sort caseHeads == [sort constructors]) $
-        fail (label ++ ": expected one force and one case with constructors " ++ show constructors ++
-              "; found " ++ show forces ++ " forces and case constructors " ++ show caseHeads)
-
-forcedVariable :: HsExpr GhcPs -> Maybe RdrName
-forcedVariable (HsApp _ function argument)
-    | Just (Qual qualifier occurrence) <- expressionVariable function
-    , moduleNameString qualifier == "M", occNameString occurrence == "force" = expressionVariable argument
-forcedVariable _ = Nothing
-
-checkTerminalDoBlocks :: FilePath -> String -> IO ()
-checkTerminalDoBlocks output target = do
-    select <- generatedBindings output
-    binding <- select target
-    let nested = [() | HsDo _ (DoExpr Nothing) statements <- collectAst (m_grhss binding) :: [HsExpr GhcPs],
-            terminal : _ <- [reverse (unLoc statements)],
-            Just expression <- [terminalExpression terminal],
-            terminalOrdinaryDo expression]
-    unless (null nested) $
-        fail (target ++ ": terminal ordinary do remains nested directly or through parentheses/let; " ++
-              "terminal actions must share their enclosing do block")
-  where
-    terminalOrdinaryDo :: LHsExpr GhcPs -> Bool
-    terminalOrdinaryDo expression = case unLoc expression of
-        HsDo _ (DoExpr Nothing) _ -> True
-        HsPar _ nested -> terminalOrdinaryDo nested
-        HsLet _ _ body -> terminalOrdinaryDo body
-        _ -> False
 
 checkGeneratedWarnings :: FilePath -> IO ()
 checkGeneratedWarnings root = do

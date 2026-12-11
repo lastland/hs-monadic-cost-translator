@@ -289,20 +289,20 @@ potentialM ::
 potentialM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         BatchedT _ rear
-           -> let
-                count :: forall (b :: Type). M.Th (L.ListT b) -> M.MemoristM Int
-                count arg1
-                  = do (M.tick :: M.MemoristM ())
-                       matched' <- M.force arg1
-                       case matched' of
-                         L.NilT -> Prelude.pure (0 :: Int)
-                         L.ConsT _ xs
-                           -> do arg2 <- M.lazy (count xs)
-                                 rhs <- M.force arg2
-                                 Prelude.pure ((1 :: Int) + rhs)
-              in count rear
+       (case matched of
+          BatchedT _ rear
+            -> let
+                 count :: forall (b :: Type). M.Th (L.ListT b) -> M.MemoristM Int
+                 count arg1
+                   = do (M.tick :: M.MemoristM ())
+                        matched' <- M.force arg1
+                        (case matched' of
+                           L.NilT -> Prelude.pure (0 :: Int)
+                           L.ConsT _ xs
+                             -> do arg2 <- M.lazy (count xs)
+                                   rhs <- M.force arg2
+                                   Prelude.pure ((1 :: Int) + rhs))
+               in count rear)
 
 reverseRearM ::
   forall (a :: Type). M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
@@ -311,11 +311,11 @@ reverseRearM rear
        let rev arg0 acc
              = do (M.tick :: M.MemoristM ())
                   matched <- M.force arg0
-                  case matched of
-                    L.NilT -> M.force acc
-                    L.ConsT x xs
-                      -> do arg3 <- M.lazy (Prelude.pure (L.ConsT x acc))
-                            rev xs arg3
+                  (case matched of
+                     L.NilT -> M.force acc
+                     L.ConsT x xs
+                       -> do arg3 <- M.lazy (Prelude.pure (L.ConsT x acc))
+                             rev xs arg3)
        arg1 <- M.lazy (Prelude.pure L.NilT)
        rev rear arg1
 
@@ -324,14 +324,14 @@ checkM ::
 checkM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         BatchedT field0 rear
-           -> do matched' <- M.force field0
-                 case matched' of
-                   L.NilT
-                     -> (BatchedT <$> M.lazy (reverseRearM rear))
-                          <*> M.lazy (Prelude.pure L.NilT)
-                   _ -> M.force arg0
+       (case matched of
+          BatchedT field0 rear
+            -> do matched' <- M.force field0
+                  (case matched' of
+                     L.NilT
+                       -> (BatchedT <$> M.lazy (reverseRearM rear))
+                            <*> M.lazy (Prelude.pure L.NilT)
+                     _ -> M.force arg0))
 
 dequeueM ::
   forall (a :: Type).
@@ -340,18 +340,17 @@ dequeueM ::
 dequeueM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         BatchedT field0 rear
-           -> do matched' <- M.force field0
-                 case matched' of
-                   L.NilT -> Prelude.pure M.NothingT
-                   L.ConsT x front
-                     -> M.JustT
-                          <$>
-                            M.lazy
-                              (M.PairT x
-                                 <$>
-                                   M.lazy (M.lazy (Prelude.pure (BatchedT front rear)) >>= checkM))
+       (case matched of
+          BatchedT field0 rear
+            -> do matched' <- M.force field0
+                  (case matched' of
+                     L.NilT -> Prelude.pure M.NothingT
+                     L.ConsT x front
+                       -> let
+                            compute0
+                              = do arg1 <- M.lazy (Prelude.pure (BatchedT front rear))
+                                   checkM arg1
+                          in M.JustT <$> M.lazy (M.PairT x <$> M.lazy compute0)))
 
 enqueueM ::
   forall (a :: Type).
@@ -359,11 +358,11 @@ enqueueM ::
 enqueueM arg0 x
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       case matched of
-         BatchedT front rear
-           -> do arg0' <- M.lazy
-                            (BatchedT front <$> M.lazy (Prelude.pure (L.ConsT x rear)))
-                 checkM arg0'
+       (case matched of
+          BatchedT front rear
+            -> do arg0' <- M.lazy
+                             (BatchedT front <$> M.lazy (Prelude.pure (L.ConsT x rear)))
+                  checkM arg0')
 
 emptyM :: forall (a :: Type). M.MemoristM (BatchedT a)
 emptyM

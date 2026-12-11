@@ -49,22 +49,22 @@ withinM eps arg0
              = Prelude.pure
                  (Prelude.error "within: expected two successive approximations")
        matched <- M.force arg0
-       case matched of
-         L.ConsT a suffix
-           -> do matched' <- M.force suffix
-                 case matched' of
-                   L.ConsT b _
-                     -> do condition <- do arg1 <- M.lazy
-                                                     (do aValue <- M.force (a :: M.Th Double)
-                                                         bValue <- M.force (b :: M.Th Double)
-                                                         Prelude.pure (aValue - bValue))
-                                           withinToleranceM (eps :: M.Th Double) arg1
-                           if condition then
-                               (M.force b :: M.MemoristM Double)
-                           else
-                               withinM (eps :: M.Th Double) (suffix :: M.Th (L.ListT Double))
-                   _ -> nextEquation0
-         _ -> nextEquation0
+       (case matched of
+          L.ConsT a suffix
+            -> do matched' <- M.force suffix
+                  (case matched' of
+                     L.ConsT b _
+                       -> do condition <- do arg1 <- M.lazy
+                                                       (do aValue <- M.force (a :: M.Th Double)
+                                                           bValue <- M.force (b :: M.Th Double)
+                                                           Prelude.pure (aValue - bValue))
+                                             withinToleranceM (eps :: M.Th Double) arg1
+                             if condition then
+                                 (M.force b :: M.MemoristM Double)
+                             else
+                                 withinM (eps :: M.Th Double) (suffix :: M.Th (L.ListT Double))
+                     _ -> nextEquation0)
+          _ -> nextEquation0)
 
 relativeM ::
   M.Th Double -> M.Th (L.ListT Double) -> M.MemoristM Double
@@ -74,23 +74,23 @@ relativeM eps arg0
              = Prelude.pure
                  (Prelude.error "relative: expected two successive approximations")
        matched <- M.force arg0
-       case matched of
-         L.ConsT a suffix
-           -> do matched' <- M.force suffix
-                 case matched' of
-                   L.ConsT b _
-                     -> do condition <- do arg1 <- M.lazy
-                                                     (do aValue <- M.force (a :: M.Th Double)
-                                                         bValue <- M.force (b :: M.Th Double)
-                                                         Prelude.pure
-                                                           ((aValue / bValue) - (1 :: Double)))
-                                           withinToleranceM (eps :: M.Th Double) arg1
-                           if condition then
-                               (M.force b :: M.MemoristM Double)
-                           else
-                               relativeM (eps :: M.Th Double) (suffix :: M.Th (L.ListT Double))
-                   _ -> nextEquation0
-         _ -> nextEquation0
+       (case matched of
+          L.ConsT a suffix
+            -> do matched' <- M.force suffix
+                  (case matched' of
+                     L.ConsT b _
+                       -> do condition <- do arg1 <- M.lazy
+                                                       (do aValue <- M.force (a :: M.Th Double)
+                                                           bValue <- M.force (b :: M.Th Double)
+                                                           Prelude.pure
+                                                             ((aValue / bValue) - (1 :: Double)))
+                                             withinToleranceM (eps :: M.Th Double) arg1
+                             if condition then
+                                 (M.force b :: M.MemoristM Double)
+                             else
+                                 relativeM (eps :: M.Th Double) (suffix :: M.Th (L.ListT Double))
+                     _ -> nextEquation0)
+          _ -> nextEquation0)
 
 nextM :: M.Th Double -> M.Th Double -> M.MemoristM Double
 nextM n x
@@ -103,11 +103,11 @@ approximationsM ::
   M.Th Double -> M.Th Double -> M.MemoristM (L.ListT Double)
 approximationsM n x
   = do (M.tick :: M.MemoristM ())
-       L.ConsT (x :: M.Th Double)
-         <$>
-           M.lazy
-             (M.lazy (nextM (n :: M.Th Double) (x :: M.Th Double))
-                >>= approximationsM (n :: M.Th Double))
+       (let
+          compute0
+            = do arg3 <- M.lazy (nextM (n :: M.Th Double) (x :: M.Th Double))
+                 approximationsM (n :: M.Th Double) arg3
+        in L.ConsT (x :: M.Th Double) <$> M.lazy compute0)
 
 sqrtNRM ::
   M.Th Double -> M.Th Double -> M.Th Double -> M.MemoristM Double
