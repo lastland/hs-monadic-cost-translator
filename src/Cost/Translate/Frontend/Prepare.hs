@@ -1,7 +1,6 @@
 module Cost.Translate.Frontend.Prepare (generate) where
 
 import Control.Monad.IO.Class (liftIO)
-import Cost.AcceptedSource (AcceptedSource, acceptedSummary)
 import Cost.Translate.Callable (expressions)
 import Cost.Translate.Datatypes (checkConversionExports)
 import Cost.Translate.Diagnostic (Diagnostic (..))
@@ -27,10 +26,7 @@ import GHC.Types.Var (isId, varName)
 import GHC.Unit.Module.ModGuts (mg_binds)
 import System.FilePath (takeDirectory)
 
-generate ::
-    FilePath ->
-    String ->
-    IO (Either Diagnostic (String, AcceptedSource), String)
+generate :: FilePath -> String -> IO (Either Diagnostic String, String)
 generate file targetModule = runGhc (Just libdir) $ do
     flags <- getSessionDynFlags
     _ <-
@@ -45,10 +41,8 @@ generate file targetModule = runGhc (Just libdir) $ do
     graph <- depanal [] False
     case mgModSummaries graph of
         [summary] -> do
-            session <- getSession
-            (accepted, receipt) <- acceptedSummary session summary
-            (result, logs) <- generateChecked file targetModule flags accepted
-            pure (fmap (,receipt) result, logs)
+            parsed <- parseModule summary
+            generateChecked file targetModule flags parsed
         _ -> pure (sourceFailure file ": expected one source module")
 
 generateChecked ::

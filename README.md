@@ -91,7 +91,7 @@ QC.quickCheck $ \(x :: Int) -> M.fromPure1 doubleM x `M.exactly` \_ _ -> (1 :: I
 
 - `app/` — CLI entry point (`app/Main.hs`).
 - `public/` — Public library facade (`Cost.Translate`).
-- `src/Cost/` — Staging, verification, and atomic publication (`Publication.hs`), plus the
+- `src/Cost/` — Verification and atomic publication (`Publication.hs`), plus the
   translator pipeline in `src/Cost/Translate/`:
   - `Frontend.hs`, `Frontend/` — GHC API session (`noBackend`), semantic gates, name resolution,
     and expression/pattern lowering from renamed syntax.

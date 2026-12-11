@@ -8,6 +8,7 @@ import Data.List (intercalate, isInfixOf, isPrefixOf, nub)
 import FixturePolicy (checkFixturePolicy)
 import GeneratedConstruction (checkGeneratedConstructionSpecimens)
 import GeneratedFunctions (checkGeneratedFunctionSpecimens)
+import ModuleNameChecks (checkModuleNames)
 import Paths_cost_translate (getDataFileName)
 import ProducerSharing (checkProducerSharing)
 import ReferencePolicy (checkReferencePolicyTests, diagnosticFixtures, discoverReferenceCases)
@@ -36,6 +37,7 @@ data Group
     | Diagnostics
     | WholeModuleFailure
     | GeneratedModuleNameDiagnostic
+    | ModuleNames
     | TestSelection
     | FixturePolicy
     | ReferenceHarness
@@ -51,6 +53,7 @@ groupName (Semantic label _) = label
 groupName Diagnostics = "diagnostics"
 groupName WholeModuleFailure = "whole-module-failure"
 groupName GeneratedModuleNameDiagnostic = "generated-module-name-diagnostic"
+groupName ModuleNames = "module-names"
 groupName TestSelection = "test-selection"
 groupName FixturePolicy = "fixture-policy"
 groupName ReferenceHarness = "reference-harness"
@@ -72,7 +75,7 @@ main = do
     arguments <- getArgs
     cases <- discoverReferenceCases
     let registry = map (uncurry Semantic) cases ++
-            [Diagnostics, WholeModuleFailure, GeneratedModuleNameDiagnostic, TestSelection, FixturePolicy, ReferenceHarness, GeneratedFunctions, GeneratedConstruction, RuntimeAllocator, ProducerSharing, CapturedKeySharing, SourceScope]
+            [Diagnostics, WholeModuleFailure, GeneratedModuleNameDiagnostic, ModuleNames, TestSelection, FixturePolicy, ReferenceHarness, GeneratedFunctions, GeneratedConstruction, RuntimeAllocator, ProducerSharing, CapturedKeySharing, SourceScope]
         inventory = referenceCases cases
         modes = [("--success", Success), ("--known-failures", KnownFailures), ("--all-references", AllReferences)]
         options = "--list-reference-cases" : map fst modes
@@ -119,6 +122,7 @@ isSemantic _ = False
 needsReferenceEnvironment :: Group -> Bool
 needsReferenceEnvironment Semantic{} = True
 needsReferenceEnvironment ReferenceHarness = True
+needsReferenceEnvironment ModuleNames = True
 needsReferenceEnvironment GeneratedFunctions = True
 needsReferenceEnvironment GeneratedConstruction = True
 needsReferenceEnvironment ProducerSharing = True
@@ -131,6 +135,7 @@ runGroup _ Semantic{} = fail "internal error: semantic group bypassed per-source
 runGroup _ Diagnostics = checkDiagnostics
 runGroup _ WholeModuleFailure = checkWholeModuleFailure
 runGroup _ GeneratedModuleNameDiagnostic = checkGeneratedModuleNameDiagnostic
+runGroup environment ModuleNames = requireEnvironment environment >>= checkModuleNames
 runGroup _ TestSelection = checkTestSelection
 runGroup _ FixturePolicy = checkFixturePolicy >> checkReferencePolicyTests
 runGroup environment ReferenceHarness = do

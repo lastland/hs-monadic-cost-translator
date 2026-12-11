@@ -3,7 +3,6 @@ module GeneratedConstruction (checkGeneratedConstruction, checkGeneratedConstruc
 import Control.Exception (IOException, try)
 import Control.Monad (forM, unless, void, when)
 import Cost.Translate (translateFile)
-import Cost.Publication (Publication, verifyOrigin)
 import Control.Monad.IO.Class (liftIO)
 import ConstructionOrigin (originReferences)
 import ConstructionStockMetadata (checkTHStockMetadata)
@@ -29,7 +28,7 @@ import GHC
     , HsModule(..), HsType(..), InstDecl(ClsInstD), LHsBind, LPat, Match(..), MatchGroup(..), Pat(BangPat)
     , Ghc, GhcLink(NoLink), LoadHowMuch(LoadAllTargets), ModSummary(..), SuccessFlag(..), TyThing(AnId)
     , backend, findModule, getLocA, getModSummary, getName, idType, lookupName, mkModule, mkModuleName, moduleUnit
-    , getSession, getSessionDynFlags, guessTarget, importPaths, mgModSummaries
+    , getSessionDynFlags, guessTarget, importPaths, mgModSummaries, ml_hs_file
     , coreModule, desugarModule, load, noBackend, parseModule, depanal
     , runGhc, setSessionDynFlags, setTargets, typecheckModule
     , tm_renamed_source, unLoc, ghcLink
@@ -56,7 +55,7 @@ import GHC.Types.SrcLoc
     )
 import Paths_cost_translate (getDataFileName)
 import System.FilePath ((</>), takeBaseName, takeDirectory)
-import System.Directory (copyFile, getTemporaryDirectory)
+import System.Directory (canonicalizePath, copyFile, getTemporaryDirectory)
 import System.Exit (ExitCode(..))
 import System.IO.Error (ioeGetErrorString)
 import System.IO.Temp (createTempDirectory, withSystemTempDirectory)
@@ -69,16 +68,17 @@ checkGeneratedConstruction output = do
     problems <- constructionReports output
     unless (null problems) (fail (unlines problems))
 
-checkGeneratedConstructionWithOrigin :: Publication -> FilePath -> IO ()
-checkGeneratedConstructionWithOrigin publication output = do
-    problems <- constructionReportsWithOrigin (Just publication) output
+checkGeneratedConstructionWithOrigin :: [FilePath] -> FilePath -> IO ()
+checkGeneratedConstructionWithOrigin originPaths output = do
+    problems <- constructionReportsWithOrigin originPaths output
     unless (null problems) (fail (unlines problems))
 
 constructionReports :: FilePath -> IO [String]
-constructionReports = constructionReportsWithOrigin Nothing
+constructionReports = constructionReportsWithOrigin []
 
-constructionReportsWithOrigin :: Maybe Publication -> FilePath -> IO [String]
-constructionReportsWithOrigin publication output =
+constructionReportsWithOrigin :: [FilePath] -> FilePath -> IO [String]
+constructionReportsWithOrigin originPaths output = do
+    physicalOrigins <- mapM canonicalizePath originPaths
     runGhc (Just libdir) $ do
         configureArtifact output
         rt <- runtime
@@ -87,9 +87,9 @@ constructionReportsWithOrigin publication output =
         graph <- depanal [] False >>= pinConstructionGraph
         let summaries = mgModSummaries graph
             homes = map ms_mod summaries
-        session <- getSession
-        origins <- liftIO $ maybe (pure []) (\record -> verifyOrigin record output session summaries) publication
-        let optionProblems = concatMap checkCompilerOptions summaries
+        paths <- liftIO $ mapM (traverse canonicalizePath . ml_hs_file . ms_location) summaries
+        let origins = [ms_mod summary | (summary, Just path) <- zip summaries paths, path `elem` physicalOrigins]
+            optionProblems = concatMap checkCompilerOptions summaries
         unless (null optionProblems) (fail (unlines optionProblems))
         parsedModules <- mapM parseModule summaries
         let parsedProblems = concatMap checkParsedSyntax parsedModules
@@ -136,7 +136,7 @@ configureArtifact output = do
     void $ setSessionDynFlags configured
         { backend = noBackend, ghcLink = NoLink, importPaths = [takeDirectory output] }
 
--- Verification, parsing, and load' consume this same graph and these same buffers.
+-- Origin matching, parsing, and load' consume this same graph and these same buffers.
 -- Do not reread a source file after assigning its ordinary-body scope.
 pinConstructionGraph :: ModuleGraph -> Ghc ModuleGraph
 pinConstructionGraph graph = do

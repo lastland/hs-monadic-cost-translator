@@ -7,9 +7,9 @@ module ReferenceFailure
     ) where
 
 import Control.Exception (Exception, throwIO)
-import Cost.Publication (isCompilerPanic)
 import Data.Char (isSpace)
 import Data.List (isInfixOf, isPrefixOf)
+import GHC.Settings.Config (cProjectVersion)
 import System.Exit (ExitCode(..))
 
 newtype FatalSetupFailure = FatalSetupFailure String
@@ -27,6 +27,12 @@ checkProcessCrash (ExitFailure code) output
     | code < 0 || code >= 128 || isCompilerPanic output =
         fatalSetupFailure ("process crashed (" ++ show code ++ ")\n" ++ output)
 checkProcessCrash _ _ = pure ()
+
+isCompilerPanic :: String -> Bool
+isCompilerPanic diagnostic =
+    any (\line -> any (`isPrefixOf` line) headers) (lines diagnostic)
+  where
+    headers = ["ghc: panic!", "ghc-" ++ cProjectVersion ++ ": panic!"]
 
 data ExternalDiagnostic = TranslationDiagnostic | CompilationDiagnostic | ComparisonDiagnostic
 

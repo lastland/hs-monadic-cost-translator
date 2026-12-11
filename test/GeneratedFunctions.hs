@@ -1,9 +1,8 @@
-module GeneratedFunctions (checkTopLevelFunctions, checkAcceptedFunctions, checkGeneratedFunctionSpecimens, parseHaskellModule) where
+module GeneratedFunctions (checkTopLevelFunctions, checkGeneratedFunctionSpecimens, parseHaskellModule) where
 
 import Control.Exception (IOException, displayException, try)
 import Control.Monad (unless)
 import Cost.Translate (generatedName)
-import Cost.Publication (Publication, publicationSyntax)
 import Data.List (isInfixOf)
 import GHC
     ( GhcPs, HsModule(..), HsDecl(..), HsBindLR(..), MatchGroup(..), Match(..), Pat(..)
@@ -33,9 +32,6 @@ checkTopLevelFunctions :: FilePath -> FilePath -> IO ()
 checkTopLevelFunctions source output = do
     original <- parseHaskellModule source
     checkFunctionSyntax original output
-
-checkAcceptedFunctions :: Publication -> FilePath -> IO ()
-checkAcceptedFunctions publication = checkFunctionSyntax (publicationSyntax publication)
 
 checkFunctionSyntax :: HsModule GhcPs -> FilePath -> IO ()
 checkFunctionSyntax original output = do

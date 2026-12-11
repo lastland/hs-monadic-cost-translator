@@ -66,8 +66,6 @@ library translator-internal
     exposed-modules:
         Cost.Publication
     other-modules:
-        Cost.AcceptedOptions
-        Cost.AcceptedSource
         Cost.Translate.Frontend
         Cost.Translate.Frontend.Allocation
         Cost.Translate.Frontend.Emit
@@ -179,8 +177,8 @@ test-suite cost-translate-test
                      ConstructionConstraintAliases
                      ConditionChecks
                      ConstructorLayoutChecks
-                     AcceptedOptionsChecks
                      GeneratedSyntax
+                     ModuleNameChecks
                      PaperScalarChecks
                      FixturePolicy
                      ReferenceSelection
@@ -227,7 +225,7 @@ test-suite cost-translate-test
                      RuntimeAllocator
                      Paths_cost_translate
     autogen-modules:  Paths_cost_translate
-    build-depends:    cost-translate:translator-internal,
+    build-depends:
         base,
         cost-translate,
         containers,
