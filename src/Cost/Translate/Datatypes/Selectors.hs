@@ -1,6 +1,5 @@
 module Cost.Translate.Datatypes.Selectors (selectors, selectorDefinitions) where
 
-import Cost.Translate.Datatypes.Constructor (patternFor)
 import Cost.Translate.Datatypes.Types (renderType)
 import Cost.Translate.Kinds (renderBinder, visibleVariables)
 import Cost.Translate.Names (generatedName)
@@ -63,7 +62,7 @@ emitSelector types quantified recordType tc (name, generated) = do
 
 selectorCases :: TyCon -> Name -> [(O.Pat, O.Expr)]
 selectorCases tc name =
-    [ ( patternFor
+    [ ( O.patternFor
             (generatedName "T" (getName con))
             [if i == index then fieldName else "_" | i <- [0 .. fieldCount - 1]]
       , O.call "M.force" [O.v fieldName]

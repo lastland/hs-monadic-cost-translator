@@ -13,7 +13,6 @@ module Cost.Translate.Frontend.Match.Row
     , totalPattern
     ) where
 
-import Cost.Translate.Frontend.Allocation (simpleIdentifier)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.LocalValues (usedNames)
 import Cost.Translate.Frontend.Match.Facts
@@ -22,6 +21,7 @@ import Cost.Translate.Frontend.Match.Pattern
 import Cost.Translate.Frontend.NamePlan (NamePlan (..))
 import Cost.Translate.Frontend.Resolve (resolvedConstructor)
 import Cost.Translate.Frontend.Syntax (patternRoot)
+import Cost.Translate.Names (simpleIdentifier)
 import Cost.Translate.Output qualified as O
 import Data.IntMap.Strict qualified as IntMap
 import Data.List (find)

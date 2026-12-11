@@ -3,6 +3,7 @@ module Cost.Translate.Names
     , demandHelperName
     , sourceConstructor
     , reservedNames
+    , simpleIdentifier
     ) where
 
 import Cost.Translate.Datatypes.BuiltinDemand (builtinDemandSupport)

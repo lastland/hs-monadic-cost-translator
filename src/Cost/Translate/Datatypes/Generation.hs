@@ -96,14 +96,14 @@ emitGen c =
                 [O.call "genField" [budget c, O.v x] | x <- fieldNames c]
             )
     where
-        targetPattern = patternFor (targetCon c) (fieldNames c)
+        targetPattern = O.patternFor (targetCon c) (fieldNames c)
 
 emitShrink :: Constructor -> O.Decl
 emitShrink c =
     O.val
         shrinkName
-        [ patternFor (targetCon c) (fieldNames c)
-        , patternFor (demandCon c) (map fieldDemandName (fieldNames c))
+        [ O.patternFor (targetCon c) (fieldNames c)
+        , O.patternFor (demandCon c) (map fieldDemandName (fieldNames c))
         ]
         $ withWitnesses
             (demandWitnesses c)

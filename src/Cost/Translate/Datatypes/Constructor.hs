@@ -3,14 +3,12 @@ module Cost.Translate.Datatypes.Constructor
     , constructors
     , constructorInfo
     , withWitnesses
-    , patternFor
     ) where
 
 import Control.Monad (unless, when)
 import Cost.Translate.Datatypes.Types (render)
 import Cost.Translate.Kinds (visibleArguments)
 import Cost.Translate.Names (generatedName, sourceConstructor)
-import Cost.Translate.Output (patternFor)
 import Cost.Translate.Output qualified as O
 import Data.List (nubBy)
 import GHC

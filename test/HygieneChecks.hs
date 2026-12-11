@@ -15,11 +15,12 @@ import GHC.Types.Name.Occurrence (NameSpace, mkOccName, tcName, dataName, varNam
 import GHC.Types.Name.Occurrence qualified as Occ
 import GHC.Types.SrcLoc (noSrcSpan)
 import GHC.Types.Unique (mkUniqueGrimily)
+import ReferenceFailure
+    ( ExternalDiagnostic(..), bounded, externalFailure
+    , readLoggedProcess, requireProcessSuccess )
 import System.Directory (getTemporaryDirectory)
-import System.Exit (ExitCode(..))
 import System.FilePath ((</>), takeFileName, takeDirectory, takeBaseName)
 import System.IO.Temp (createTempDirectory)
-import System.Process (readProcessWithExitCode)
 
 checkNameHygiene :: IO ()
 checkNameHygiene = do
@@ -147,14 +148,14 @@ specimen root label contents = do
         (input, observation) = contents sourceModule outputModule
     putStrLn ("Hygiene fixtures and logs: " ++ sandbox)
     sourcePath <- writeModule sandbox sourceModule input
-    result <- translateFile sourcePath outputPath
-    either (fail . ("translation failed: " ++)) pure result
+    result <- bounded ("hygiene translation in " ++ sandbox) (translateFile sourcePath outputPath)
+    either (externalFailure TranslationDiagnostic ("translation failed in " ++ sandbox)) pure result
     observer <- writeModule sandbox "Observe" observation
-    runProcess sandbox "compile" "ghc"
+    runProcess CompilationDiagnostic sandbox "compile" "ghc"
         ["--make", "-v0", "-fno-write-interface", "-i" ++ sandbox,
          "-odir", sandbox, "-hidir", sandbox, "-package", "MemoristANT",
          "-package", "QuickCheck", observer, "-o", executable]
-    runProcess sandbox "observe" executable []
+    runProcess ComparisonDiagnostic sandbox "observe" executable []
     when (label == "prelude") (checkPreludeImports outputPath)
 
 -- This checks the import contract only; each publication is compiled and observed first.
@@ -212,7 +213,8 @@ supportInventory root = do
          , "module " ++ sourceModule ++ " where"
          , "data HygieneAnchor = HygieneAnchor Int"
          ] ++ inventoryConstraints ++ inventorySharing))
-    translateFile source output >>= either fail pure
+    bounded ("hygiene inventory translation in " ++ sandbox) (translateFile source output) >>=
+        either (externalFailure TranslationDiagnostic ("inventory translation in " ++ sandbox)) pure
     exports <- exportsOf (Just output) [outputModule]
     let support = filter (not . anchor . Occ.occNameString) exports
         anchor name = any (`isPrefixOf` name)
@@ -518,11 +520,10 @@ sharingNames root = specimen root "sharing" $ \source output ->
             | name <- ["hygieneViews", "hygieneNativeViews"], value <- [0, 6 :: Int]])
     )
 
-runProcess :: FilePath -> String -> FilePath -> [String] -> IO ()
-runProcess sandbox label program arguments = do
-    (status, out, err) <- readProcessWithExitCode program arguments ""
-    if label == "compile"
-        then writeFile (sandbox </> "compile.log") (out ++ err)
-        else writeFile (sandbox </> "observe.log") (out ++ err)
-    unless (status == ExitSuccess) $
-        fail (label ++ " failed: " ++ sandbox ++ "\n" ++ out ++ err)
+runProcess :: ExternalDiagnostic -> FilePath -> String -> FilePath -> [String] -> IO ()
+runProcess origin sandbox label program arguments = do
+    result <- readLoggedProcess context (sandbox </> (label ++ ".log")) program arguments
+    _ <- requireProcessSuccess origin context result
+    pure ()
+  where
+    context = label ++ " in " ++ sandbox

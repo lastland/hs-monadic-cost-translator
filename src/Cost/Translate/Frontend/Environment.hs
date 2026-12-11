@@ -19,6 +19,7 @@ module Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Allocation
 import Cost.Translate.Frontend.NamePlan
 import Cost.Translate.Frontend.Syntax
+import Cost.Translate.Names (simpleIdentifier)
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Typed (SourceKey)
 import Data.Foldable (asum)

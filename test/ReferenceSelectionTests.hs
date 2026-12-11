@@ -32,6 +32,7 @@ checkReferenceSelection = do
 checkSelection :: IO ()
 checkSelection = do
     executable <- getExecutablePath
+    checkRunnerCrashes executable
     checkInjectedContinuation executable
     checkNegativeComparerCrash executable
     let recovered arguments = withComparisonOutcome True executable "" ($ arguments)
@@ -201,6 +202,60 @@ checkNegativeComparerCrash executable =
 
 data CompilerStage = CandidateCompiler | ObserverCompiler | AllocatorCompiler
     | ManualWarningCompiler | GeneratedWarningCompiler | DuplicateCompiler
+
+checkRunnerCrashes :: FilePath -> IO ()
+checkRunnerCrashes executable =
+    mapM_ (\runner -> mapM_ (check runner) crashes)
+        [("name-hygiene", "hygiene-*Observe.hs", "Hygiene fixtures and logs: ")
+        ,("builtin-support", "builtins-minimal-*Observe.hs", "Builtin fixtures and logs: ")
+        ,("failures", "failure-checks-*InputVariable.hs", "Failure fixtures and logs: ")
+        ,("local-values", "cost-local-values-*/pure", "Local-value fixtures and logs: ")
+        ,("grammar-properties", "cost-grammar-properties-*", "Grammar properties and logs: ")]
+  where
+    crashes =
+        [("signal after stdout", "kill -TERM \"$$\"", "process crashed")
+        ,("raw panic after stdout",
+          "echo \"ghc: panic! (the 'impossible' happened)\" >&2; exit 1", "process crashed")
+        ,("versioned panic after stdout",
+          "echo \"ghc-9.10.3: panic! (the 'impossible' happened)\" >&2; exit 1", "process crashed")
+        ,("missing package after stdout",
+          "echo 'cannot satisfy -package injected' >&2; exit 1", "cannot satisfy -package")]
+    check (selector, target, prefix) (label, crash, diagnostic) =
+        withSystemTempDirectory ("reference-" ++ selector ++ "-crash-") $ \root -> do
+            realGhc <- findExecutable "ghc" >>= maybe (fail "runner crash test needs ghc") pure
+            environment <- getEnvironment
+            let wrapper = root </> "ghc"
+                injected =
+                    [("PATH", root ++ ":" ++ fromMaybe "" (lookup "PATH" environment))
+                    ,("REFERENCE_REAL_GHC", realGhc)]
+            writeFile wrapper (compilerWrapper "\"$REFERENCE_REAL_GHC\" \"$@\""
+                ["case \"$*\" in *" ++ target ++ "*)"
+                ,"  printf compiler-progress; " ++ crash ++ " ;; esac"]
+                ["exec \"$0.real\" \"$@\""])
+            permissions <- getPermissions wrapper
+            setPermissions wrapper permissions {executable = True}
+            (status, out, err) <- readCreateProcessWithExitCode
+                (proc executable (selector : ["grammar-properties" | selector /= "grammar-properties"]))
+                    {env = Just (injected ++ filter (\(key, _) -> key `notElem` map fst injected) environment)} ""
+            let artifacts = [path | line <- lines out,
+                    Just path <- [stripPrefix prefix line]]
+                fatal = takeFileName executable ++ ": reference setup error: "
+            case artifacts of
+                first:_ -> writeFile (first </> "fatal-control.log") (childResult status out err)
+                [] -> pure ()
+            unless (status == ExitFailure 1 &&
+                    length artifacts == 1 &&
+                    length (filter (fatal `isPrefixOf`) (lines err)) == 1 &&
+                    diagnostic `isInfixOf` err && "compiler-progress" `isInfixOf` err &&
+                    length (filter ("CHECK " `isPrefixOf`) (lines out)) <= 1 &&
+                    not ("REPLAY seed=17 " `isInfixOf` out) &&
+                    not (selector /= "grammar-properties" && "Grammar properties and logs:" `isInfixOf` out) &&
+                    not (any (\line -> any (`isPrefixOf` line)
+                        ["PASS: ", "FAIL: ", "RUNTIME "]) (lines out))) $
+                fail (selector ++ " compiler " ++ label ++ " must stop before later groups or cases\n" ++
+                    childResult status out err)
+            putStrLn ("PASS: reference-selection / " ++ selector ++ " compiler " ++ label ++
+                " is fatal; artifacts: " ++ unwords artifacts)
 
 checkCompilerCrashes :: FilePath -> IO ()
 checkCompilerCrashes executable = do

@@ -7,12 +7,10 @@ module Cost.Translate.Frontend.Allocation
     , assignPrimed
     , assignBindingNames
     , freshPrimed
-    , simpleIdentifier
     , fixedReservedNames
     ) where
 
-import Cost.Translate.Names (reservedNames)
-import Data.Char (isAlpha, isAlphaNum)
+import Cost.Translate.Names (reservedNames, simpleIdentifier)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import GHC (Name)
@@ -143,14 +141,6 @@ freshPrimed used base = choose (0 :: Int)
 
 sourceBase :: Map.Map Name String -> Name -> String
 sourceBase locals source = Map.findWithDefault "local" source locals
-
-simpleIdentifier :: String -> Bool
-simpleIdentifier (initial : rest) =
-    (isAlpha initial || initial == '_')
-        && all valid rest
-    where
-        valid character = isAlphaNum character || character `elem` "_'"
-simpleIdentifier [] = False
 
 fixedReservedNames :: Set.Set String
 fixedReservedNames =

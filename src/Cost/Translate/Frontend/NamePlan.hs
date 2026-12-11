@@ -12,6 +12,7 @@ import Cost.Translate.Frontend.Expression.ConstructorSites
     )
 import Cost.Translate.Frontend.Match.Paths
 import Cost.Translate.Frontend.Syntax
+import Cost.Translate.Names (simpleIdentifier)
 import Cost.Translate.Primitive (saturatedPrimitive)
 import Data.Data (Data)
 import Data.List (mapAccumL, nub)

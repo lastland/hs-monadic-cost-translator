@@ -54,7 +54,7 @@ represented v = O.tc "RepOf" [v]
 
 emitRepr :: Constructor -> O.Decl
 emitRepr c =
-    O.val "reprM" [patternFor (sourceCon c) (fieldNames c)] $
+    O.val "reprM" [O.patternFor (sourceCon c) (fieldNames c)] $
         withWitnesses
             (reprWitnesses c)
             ( O.applicative
@@ -64,7 +64,7 @@ emitRepr c =
 
 emitAbstract :: Constructor -> O.Decl
 emitAbstract c =
-    O.val "abstract" [patternFor (targetCon c) (fieldNames c)] $
+    O.val "abstract" [O.patternFor (targetCon c) (fieldNames c)] $
         withWitnesses
             (reprWitnesses c)
             ( O.call

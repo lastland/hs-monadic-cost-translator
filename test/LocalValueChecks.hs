@@ -8,12 +8,11 @@ import Data.List (intercalate, isInfixOf)
 import GeneratedModules (writeModule)
 import Paths_cost_translate (getDataFileName)
 import ReferenceFailure
-    ( ExternalDiagnostic(..), bounded, checkProcessCrash, externalFailure, sourceDiagnostic )
+    ( ExternalDiagnostic(..), bounded, externalFailure, sourceDiagnostic, noSetupOrCandidateFailure
+    , readLoggedProcess, requireProcessSuccess )
 import System.Directory (createDirectoryIfMissing, doesFileExist, getTemporaryDirectory)
-import System.Exit (ExitCode(..))
 import System.FilePath ((</>), (<.>), takeDirectory, takeFileName)
 import System.IO.Temp (createTempDirectory)
-import System.Process (readProcessWithExitCode)
 
 checkLocalValues :: IO ()
 checkLocalValues = do
@@ -221,8 +220,7 @@ checkRejected specimen source = do
                 , all (`isInfixOf` logText)
                     ("GHC parsed, renamed and typechecked source; lazy A-normalization before optimization"
                      : rejectionLogs specimen)
-                , not (any (`isInfixOf` (diagnostic ++ logText))
-                    ["generated-code type error", "Failed candidate:", "setup error:"])
+                , noSetupOrCandidateFailure (diagnostic ++ logText)
                 , intact -> pure ()
                 | otherwise -> externalFailure TranslationDiagnostic
                     (rejectionName specimen ++ ": wrong diagnostic/log/publication in " ++ sandbox)
@@ -281,14 +279,10 @@ compilerArgs directory =
 
 runProcess :: ExternalDiagnostic -> FilePath -> String -> FilePath -> [String] -> IO String
 runProcess category directory label executable arguments = do
-    (status, out, err) <- bounded label (readProcessWithExitCode executable arguments "")
-    let detail = out ++ err
-    appendFile (directory </> "process.log")
-        (unlines [unwords (executable : arguments), show status, out, err])
-    checkProcessCrash status detail
-    unless (status == ExitSuccess) $
-        externalFailure category (label ++ " in " ++ directory) detail
-    pure out
+    result <- readLoggedProcess context (directory </> "process.log") executable arguments
+    requireProcessSuccess category context result
+  where
+    context = label ++ " in " ++ directory
 
 readContents :: FilePath -> IO String
 readContents path = do

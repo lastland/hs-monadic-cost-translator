@@ -4,18 +4,16 @@ import Control.Exception (IOException, catch, displayException, throwIO, try)
 import Control.Monad (forM, forM_, unless, when)
 import Cost.Translate (translateFile)
 import Data.IORef (newIORef, atomicModifyIORef', readIORef, writeIORef)
-import Data.List (isInfixOf)
 import GeneratedModules (writeModule)
 import GrammarPropertyCaller (caller)
 import GrammarPropertyScalars (scalarSource)
 import GrammarPropertySyntax
 import ReferenceFailure
-    ( FatalSetupFailure, ExternalDiagnostic(..), bounded, checkProcessCrash
-    , externalFailure, sourceDiagnostic )
+    ( FatalSetupFailure, ExternalDiagnostic(..), bounded
+    , externalFailure, sourceDiagnostic, noSetupOrCandidateFailure
+    , readLoggedProcess, requireProcessSuccess )
 import System.Directory (createDirectoryIfMissing, doesFileExist)
-import System.Exit (ExitCode(..))
 import System.FilePath ((</>), takeFileName)
-import System.Process (readProcessWithExitCode)
 import Test.QuickCheck hiding (label)
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
@@ -102,8 +100,7 @@ checkSpec dir policy spec = do
                     RejectValues _ expected -> do
                         published <- doesFileExist target
                         unless (sourceDiagnostic pureFile expected diagnostic && not published &&
-                                not (any (`isInfixOf` detail)
-                                    ["generated-code type error", "Failed candidate:", "setup error:"])) $
+                                noSetupOrCandidateFailure detail) $
                             externalFailure TranslationDiagnostic ("wrong rejection; " ++ context) detail
                     CoreOnly -> externalFailure TranslationDiagnostic ("translation; " ++ context) detail
             Right () -> case policy of
@@ -123,13 +120,10 @@ checkSpec dir policy spec = do
                             "-package", "QuickCheck", optimization, mainFile]
                     run build "client-fno-code" (args ++ ["-fno-code"])
                     run build "client-build" (args ++ ["-dynamic", "-o", binary])
-                    appendFile (build </> "commands.log") ("$ " ++ binary ++ "\n")
-                    (status, out, err) <- bounded ("client " ++ binary) (readProcessWithExitCode binary [] "")
-                    appendFile (build </> "commands.log") (show status ++ "\n" ++ out ++ err ++ "\n")
+                    result@(_, out, _) <- readLoggedProcess ("client " ++ binary)
+                        (build </> "commands.log") binary []
                     writeFile (build </> "observations.log") out
-                    checkProcessCrash status (out ++ err)
-                    unless (status == ExitSuccess) $
-                        externalFailure ComparisonDiagnostic ("client " ++ binary ++ ": " ++ show status) (out ++ err)
+                    _ <- requireProcessSuccess ComparisonDiagnostic ("client " ++ binary) result
                     putStrLn ("RUNTIME " ++ leaf ++ " observations=" ++ show (length (lines out)))
                     pure out
             case observations of
@@ -150,9 +144,8 @@ compilerArgs dir = ["-v0", "-fforce-recomp", "-hide-all-packages", "-package", "
 
 run :: FilePath -> String -> [String] -> IO ()
 run dir label args = do
-    appendFile (dir </> "commands.log") ("$ ghc " ++ unwords args ++ "\n")
-    (status, out, err) <- bounded (label ++ " in " ++ dir) (readProcessWithExitCode "ghc" args "")
-    appendFile (dir </> "commands.log") (show status ++ "\n" ++ out ++ err ++ "\n")
-    checkProcessCrash status (out ++ err)
-    unless (status == ExitSuccess) $
-        externalFailure CompilationDiagnostic (label ++ " in " ++ dir ++ ": " ++ show status) (out ++ err)
+    result <- readLoggedProcess context (dir </> "commands.log") "ghc" args
+    _ <- requireProcessSuccess CompilationDiagnostic context result
+    pure ()
+  where
+    context = label ++ " in " ++ dir

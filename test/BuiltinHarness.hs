@@ -13,12 +13,12 @@ import GHC.Driver.Backend (noBackend)
 import GHC.Paths (libdir)
 import GHC.Types.Name (getOccString)
 import ReferenceFailure
-    ( ExternalDiagnostic(..), bounded, checkProcessCrash, externalFailure )
+    ( ExternalDiagnostic(..), bounded, checkProcessCrash, externalFailure
+    , readLoggedProcess, requireProcessSuccess )
 import System.Directory (createDirectoryIfMissing, getTemporaryDirectory)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>), takeBaseName, takeFileName)
 import System.IO.Temp (createTempDirectory)
-import System.Process (readProcessWithExitCode)
 
 checks :: String -> [(String, IO ())] -> IO ()
 checks group actions = do
@@ -51,9 +51,9 @@ compile root file optimization = do
                 "-Wno-name-shadowing", "-i", "-i" ++ root,
                 "-package", "MemoristANT", "-package", "QuickCheck", "-outputdir", target] ++ flags ++ [file]
     createDirectoryIfMissing True target
-    (status, out, err) <- bounded "builtin compilation" (readProcessWithExitCode "ghc" args "")
-    appendFile (root </> "compile.log") (unlines [unwords ("ghc":args), show status, out, err])
-    checkProcessCrash status (out ++ err)
+    (status, out, err) <- readLoggedProcess ("builtin compilation in " ++ root)
+        (root </> "compile.log") "ghc" args
+    checkProcessCrash status (out ++ "\n" ++ err)
     pure (status, out ++ err)
 
 requireCompile :: FilePath -> FilePath -> IO ()
@@ -69,12 +69,11 @@ observe root contents = do
         (compiled, detail) <- compile root file (Just level)
         unless (compiled == ExitSuccess) $
             externalFailure CompilationDiagnostic "builtin observer compilation failed" detail
-        (status, out, err) <- bounded "builtin observer" $
-            readProcessWithExitCode (root </> ("O" ++ show level) </> "observe") [] ""
-        appendFile (root </> "observe.log") (unlines [show level, show status, out, err])
-        checkProcessCrash status (out ++ err)
-        unless (status == ExitSuccess) $
-            externalFailure ComparisonDiagnostic "builtin observer failed" (out ++ err)
+        appendFile (root </> "observe.log") (show level ++ "\n")
+        result <- readLoggedProcess ("builtin observer in " ++ root) (root </> "observe.log")
+            (root </> ("O" ++ show level) </> "observe") []
+        _ <- requireProcessSuccess ComparisonDiagnostic ("builtin observer failed in " ++ root) result
+        pure ()
 
 surface :: FilePath -> FilePath -> IO ([String], [String])
 surface root file = H.runGhc (Just libdir) $ do

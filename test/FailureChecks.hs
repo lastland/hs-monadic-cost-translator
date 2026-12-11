@@ -7,14 +7,13 @@ import Data.List (findIndex, isInfixOf, isPrefixOf, tails)
 import GeneratedConstruction (checkGeneratedConstruction)
 import GeneratedModules (writeModule)
 import ReferenceFailure
-    ( ExternalDiagnostic(..), checkProcessCrash, externalFailure )
+    ( ExternalDiagnostic(..), bounded, externalFailure, noSetupOrCandidateFailure
+    , readLoggedProcess, requireProcessSuccess )
 import System.Directory
     ( createDirectoryIfMissing, doesFileExist, getTemporaryDirectory )
-import System.Exit (ExitCode(..))
 import System.FilePath ((</>), (<.>))
 import System.IO.Error (tryIOError)
 import System.IO.Temp (createTempDirectory)
-import System.Process (readProcessWithExitCode)
 
 checkFailures :: IO ()
 checkFailures = do
@@ -86,14 +85,13 @@ checkRejected root pragmas expected (label, name, declarations, marker) = do
     putStrLn ("PASS: failure boundary / " ++ label ++ " / no publish or replace")
   where
     reject source output site = do
-        result <- translateFile source output
+        result <- bounded ("failure translation " ++ source) (translateFile source output)
         logText <- readFile (output ++ ".log")
         case result of
             Right () -> fail (label ++ ": unsupported failure was accepted")
             Left problem -> unless
                 (any (atSite site) (lines problem) &&
-                 not (any (`isInfixOf` (problem ++ logText))
-                    ["setup error:", "generated-code type error", "Failed candidate:"])) $
+                 noSetupOrCandidateFailure (problem ++ logText)) $
                 externalFailure TranslationDiagnostic
                     (label ++ ": missing source-located failure boundary") problem
     atSite site line =
@@ -202,7 +200,7 @@ checkRuntime root label sourceBody observerBody = do
     source <- writeModule sandbox name (unlines (sourceBody name))
     runChecked CompilationDiagnostic sandbox "ghc"
         ["-fno-code", "-v0", "-XGHC2021", "-i", "-outputdir", sandbox, source]
-    translateFile source output >>=
+    bounded ("failure translation " ++ source) (translateFile source output) >>=
         either (externalFailure TranslationDiagnostic (label ++ ": translation")) pure
     checkGeneratedConstruction output
     observer <- writeModule sandbox "Observer" (unlines (observerBody name target))
@@ -221,14 +219,12 @@ checkRuntime root label sourceBody observerBody = do
 runChecked ::
     ExternalDiagnostic -> FilePath -> FilePath -> [String] -> IO ()
 runChecked origin root executable arguments = do
-    (status, out, err) <- readProcessWithExitCode executable arguments ""
-    let diagnostic = out ++ err
-    case origin of
-        CompilationDiagnostic -> writeFile (root </> "compile.log") diagnostic
-        _ -> writeFile (root </> "observe.log") diagnostic
-    checkProcessCrash status diagnostic
-    unless (status == ExitSuccess) $
-        externalFailure origin (root ++ ": failure-check process") diagnostic
+    let logName = case origin of
+            CompilationDiagnostic -> "compile.log"
+            _ -> "observe.log"
+        context = root ++ ": failure-check process"
+    result <- readLoggedProcess context (root </> logName) executable arguments
+    out <- requireProcessSuccess origin context result
     putStr out
 
 acceptedSource :: String -> [String]

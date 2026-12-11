@@ -33,14 +33,7 @@ emitModule char exports target src hash dts types evidence group =
     case moduleEnvironment dts types evidence group of
         Left diagnostic -> (Left diagnostic, "")
         Right constructorEnv ->
-            ( moduleResult
-                char
-                exports
-                target
-                src
-                hash
-                (withFunctions constructorEnv)
-                group
+            ( moduleResult (withFunctions constructorEnv)
             , moduleLogs constructorEnv group
             )
     where
@@ -50,45 +43,38 @@ emitModule char exports target src hash dts types evidence group =
                 [ (unLoc n, Function (generatedName "M" (unLoc n)) (arity ms))
                 | L _ (FunBind _ n ms) <- binds
                 ]
-
-moduleResult ::
-    Bool ->
-    Set.Set OccName ->
-    String ->
-    String ->
-    Bool ->
-    Env ->
-    HsGroup GhcRn ->
-    Either String (HsModule GhcPs, [Section], [Extension.Extension])
-moduleResult char exports target src hash env group = do
-    mapM_ checkRecursiveValues groups
-    (kindSupport, datatypeDeclarations) <-
-        emitDatatypeSections datatypes
-    declarations <-
-        concat <$> mapM emitBinding (concatMap snd groups)
-    let sections =
-            moduleSections
-                src
-                env
-                char
-                kindSupport
-                datatypeDeclarations
-                declarations
-        extensions =
-            [Extension.PatternSynonyms | any isDataOcc hidden]
-                ++ [Extension.ExplicitNamespaces | any isTcOcc hidden]
-                ++ moduleExtensions hash env
-        hidden =
-            Set.intersection exports $
-                O.declaredNames (concatMap sectionDeclarations sections)
-        imports = moduleImports src exports hidden sections
-    pure (O.moduleD target imports [], sections, extensions)
-    where
-        groups = topLevelGroups group
-        datatypes = sourceDatatypes env
-        reserved = reservedModuleNames datatypes group
-        plan = namesFor env reserved
-        emitBinding binding = do
-            (name, ty) <- bindingSignature env binding
-            code <- emitBind (env {namePlan = plan binding}) binding
-            pure [O.sig name ty, code]
+        moduleResult ::
+            Env ->
+            Either String (HsModule GhcPs, [Section], [Extension.Extension])
+        moduleResult env = do
+            mapM_ checkRecursiveValues groups
+            (kindSupport, datatypeDeclarations) <-
+                emitDatatypeSections datatypes
+            declarations <-
+                concat <$> mapM emitBinding (concatMap snd groups)
+            let sections =
+                    moduleSections
+                        src
+                        env
+                        char
+                        kindSupport
+                        datatypeDeclarations
+                        declarations
+                extensions =
+                    [Extension.PatternSynonyms | any isDataOcc hidden]
+                        ++ [Extension.ExplicitNamespaces | any isTcOcc hidden]
+                        ++ moduleExtensions hash env
+                hidden =
+                    Set.intersection exports $
+                        O.declaredNames (concatMap sectionDeclarations sections)
+                imports = moduleImports src exports hidden sections
+            pure (O.moduleD target imports [], sections, extensions)
+            where
+                groups = topLevelGroups group
+                datatypes = sourceDatatypes env
+                reserved = reservedModuleNames datatypes group
+                plan = namesFor env reserved
+                emitBinding binding = do
+                    (name, ty) <- bindingSignature env binding
+                    code <- emitBind (env {namePlan = plan binding}) binding
+                    pure [O.sig name ty, code]

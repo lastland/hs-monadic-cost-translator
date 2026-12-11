@@ -3,14 +3,17 @@
 module ReferenceFailure
     ( FatalSetupFailure(..), fatalSetupFailure
     , ExternalDiagnostic(..), externalFailure
-    , bounded, checkProcessCrash, sourceDiagnostic
+    , bounded, checkProcessCrash, sourceDiagnostic, noSetupOrCandidateFailure
+    , readLoggedProcess, requireProcessSuccess
     ) where
 
 import Control.Exception (Exception, throwIO)
+import Control.Monad (unless)
 import Data.Char (isDigit, isSpace)
 import Data.List (isInfixOf, isPrefixOf, stripPrefix)
 import GHC.Settings.Config (cProjectVersion)
 import System.Exit (ExitCode(..))
+import System.Process (readProcessWithExitCode)
 import System.Timeout (timeout)
 
 newtype FatalSetupFailure = FatalSetupFailure String
@@ -27,6 +30,25 @@ bounded :: String -> IO a -> IO a
 bounded label action = do
     result <- timeout (120 * 1000000) action
     maybe (fatalSetupFailure (label ++ " timed out")) pure result
+
+-- Retain the command before starting, including when the process times out.
+-- Keep raw results for negative compiler checks and additional stdout artifacts.
+-- Then classify them with checkProcessCrash or requireProcessSuccess.
+readLoggedProcess :: String -> FilePath -> FilePath -> [String] -> IO (ExitCode, String, String)
+readLoggedProcess label logPath executable arguments = do
+    appendFile logPath ("$ " ++ unwords (executable : arguments) ++ "\n")
+    result@(status, out, err) <- bounded label (readProcessWithExitCode executable arguments "")
+    appendFile logPath (unlines [show status, out, err])
+    pure result
+
+requireProcessSuccess :: ExternalDiagnostic -> String -> (ExitCode, String, String) -> IO String
+requireProcessSuccess origin context (status, out, err) = do
+    -- Stdout need not end in a newline; do not hide a stderr panic header.
+    let diagnostic = out ++ "\n" ++ err
+    checkProcessCrash status diagnostic
+    unless (status == ExitSuccess) $
+        externalFailure origin (context ++ ": " ++ show status) diagnostic
+    pure out
 
 checkProcessCrash :: ExitCode -> String -> IO ()
 checkProcessCrash (ExitFailure code) output
@@ -61,6 +83,11 @@ sourceDiagnostic file expected diagnostic = any located (lines diagnostic)
                 _ -> False
             _ -> False
         Nothing -> False
+
+noSetupOrCandidateFailure :: String -> Bool
+noSetupOrCandidateFailure diagnostic =
+    not (any (`isInfixOf` diagnostic)
+        ["setup error:", "generated-code type error", "Failed candidate:"])
 
 isSetup :: ExternalDiagnostic -> String -> Bool
 isSetup TranslationDiagnostic diagnostic =

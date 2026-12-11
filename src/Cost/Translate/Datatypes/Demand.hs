@@ -28,7 +28,7 @@ demandInstances datatype =
 
 emitFull :: Constructor -> O.Decl
 emitFull c =
-    O.val "fullDemand" [patternFor (targetCon c) (fieldNames c)] $
+    O.val "fullDemand" [O.patternFor (targetCon c) (fieldNames c)] $
         withWitnesses
             (demandWitnesses c)
             (O.call (demandCon c) [fullField x | x <- fieldNames c])
@@ -39,8 +39,8 @@ emitUsage :: Constructor -> O.Decl
 emitUsage c =
     O.val
         "usage"
-        [ patternFor (targetCon c) (fieldNames c)
-        , patternFor (demandCon c) (map (++ "d") (fieldNames c))
+        [ O.patternFor (targetCon c) (fieldNames c)
+        , O.patternFor (demandCon c) (map (++ "d") (fieldNames c))
         ]
         $ withWitnesses
             (demandWitnesses c)
