@@ -12,12 +12,14 @@ module Cost.Translate.Frontend.Allocation
     , fixedReservedNames
     ) where
 
+import Cost.Translate.Names (reservedNames)
 import Data.Char (isAlpha, isAlphaNum)
 import Data.List (mapAccumL)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import GHC (Name)
 import GHC.Types.Name (getOccString)
+import GHC.Types.Name.Occurrence (isVarOcc, occNameString)
 
 assignBinders ::
     Set.Set String -> [Name] -> (Map.Map Name String, Set.Set String)
@@ -174,37 +176,4 @@ simpleIdentifier [] = False
 
 fixedReservedNames :: Set.Set String
 fixedReservedNames =
-    Set.fromList
-        [ "M"
-        , "L"
-        , "Source"
-        , "ML"
-        , "Reflection"
-        , "TypeLits"
-        , "NE"
-        , "QC"
-        , "Void"
-        , "error"
-        , "negate"
-        , "pure"
-        , "Proxy"
-        , "sharedAt"
-        , "sharedAtBy"
-        , "foldrT"
-        , "foldlT"
-        , "concatMapT"
-        , "operand"
-        , "condition"
-        , "guardResult"
-        , "matched"
-        , "mapThunk"
-        , "mapListT"
-        , "id"
-        , "a"
-        , "b"
-        , "f"
-        , "ta"
-        , "tb"
-        , "tf"
-        , "tx"
-        ]
+    Set.map occNameString (Set.filter isVarOcc reservedNames)

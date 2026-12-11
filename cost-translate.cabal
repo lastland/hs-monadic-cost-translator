@@ -119,6 +119,7 @@ library translator-internal
         Cost.Translate.Kinds.Lifting
         Cost.Translate.Kinds.Mapping
         Cost.Translate.Kinds.Requirements
+        Cost.Translate.Kinds.Support
         Cost.Translate.Sharing
         Cost.Translate.Sharing.Keys
         Cost.Translate.Sharing.Native
@@ -186,6 +187,8 @@ test-suite cost-translate-test
                      ReferenceFailure
                      ReferenceSelectionTests
                      GeneratedChecks
+                     GeneratedModules
+                     HygieneChecks
                      GeneratedConstruction
                      ConstructionAllocation
                      ConstructionArithmetic

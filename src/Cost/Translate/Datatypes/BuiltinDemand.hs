@@ -1,7 +1,7 @@
 module Cost.Translate.Datatypes.BuiltinDemand (builtinDemandSupport) where
 
-import Cost.Translate.Datatypes.Constructor (patternFor)
 import Cost.Translate.Datatypes.DemandSupport
+import Cost.Translate.Output (patternFor)
 import Cost.Translate.Output qualified as O
 
 builtinDemandSupport :: [O.Decl]

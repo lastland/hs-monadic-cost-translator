@@ -20,8 +20,10 @@ module Cost.Translate.Frontend.Expression.Thunks
 import Control.Monad (guard)
 import Control.Monad.Trans.Class (MonadTrans (lift))
 import Control.Monad.Trans.Identity (IdentityT (..))
+import Cost.Translate.Frontend.Allocation (freshPrimed)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Gates (locatedAt)
+import Cost.Translate.Frontend.Match.Fallback (freeTerms)
 import Cost.Translate.Frontend.NamePlan (plannedOperands)
 import Cost.Translate.Frontend.Resolve
 import Cost.Translate.Frontend.Signatures (monadicType)
@@ -35,10 +37,11 @@ import Cost.Translate.Typed
     )
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
+import Data.Set qualified as Set
 import GHC
 import GHC.Builtin.Types (unitDataCon)
 import GHC.Types.Name (getOccString, nameModule_maybe)
-import GHC.Types.Name.Occurrence (isTvOcc)
+import GHC.Types.Name.Occurrence (isTvOcc, occNameString)
 import GHC.Types.Name.Reader (rdrNameOcc)
 import GHC.Utils.Outputable (ppr, showSDocUnsafe)
 
@@ -144,7 +147,7 @@ lazyArguments arguments finish =
     O.doE (concatMap fst arguments) (finish (map snd arguments))
 
 failureExpr :: String -> O.Expr
-failureExpr message = O.call "error" [O.string message]
+failureExpr message = O.call "Prelude.error" [O.string message]
 
 tick :: O.Expr
 tick = O.ann (O.v "M.tick") (monadicType (O.t "()"))
@@ -178,13 +181,18 @@ negatedAction :: O.Expr -> O.Expr
 negatedAction action =
     O.doE
         [O.bind "operand" action]
-        (O.ret (O.call "negate" [O.v "operand"]))
+        (O.ret (O.call "Prelude.negate" [O.v "operand"]))
 
 conditionalAction :: O.Expr -> O.Expr -> O.Expr -> O.Expr
 conditionalAction condition yes no =
     O.doE
-        [O.bind "condition" condition]
-        (O.ifE (O.v "condition") yes no)
+        [O.bind name condition]
+        (O.ifE (O.v name) yes no)
+    where
+        name = freshPrimed occupied "condition"
+        free = Set.toList (freeTerms (yes, no))
+        occupied =
+            Set.fromList [occNameString occ | Unqual occ <- free]
 
 emitSaturated ::
     Env ->

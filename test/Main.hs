@@ -8,6 +8,7 @@ import Data.List (intercalate, isInfixOf, isPrefixOf, nub)
 import FixturePolicy (checkFixturePolicy)
 import GeneratedConstruction (checkGeneratedConstructionSpecimens)
 import GeneratedFunctions (checkGeneratedFunctionSpecimens)
+import HygieneChecks (checkNameHygiene)
 import ModuleNameChecks (checkModuleNames)
 import Paths_cost_translate (getDataFileName)
 import ProducerSharing (checkProducerSharing)
@@ -47,6 +48,7 @@ data Group
     | ProducerSharing
     | CapturedKeySharing
     | SourceScope
+    | NameHygiene
 
 groupName :: Group -> String
 groupName (Semantic label _) = label
@@ -63,6 +65,7 @@ groupName RuntimeAllocator = "runtime-allocator"
 groupName ProducerSharing = "opaque-producer-sharing"
 groupName CapturedKeySharing = "captured-key-sharing"
 groupName SourceScope = "source-scope"
+groupName NameHygiene = "name-hygiene"
 
 main :: IO ()
 main = do
@@ -75,7 +78,7 @@ main = do
     arguments <- getArgs
     cases <- discoverReferenceCases
     let registry = map (uncurry Semantic) cases ++
-            [Diagnostics, WholeModuleFailure, GeneratedModuleNameDiagnostic, ModuleNames, TestSelection, FixturePolicy, ReferenceHarness, GeneratedFunctions, GeneratedConstruction, RuntimeAllocator, ProducerSharing, CapturedKeySharing, SourceScope]
+            [Diagnostics, WholeModuleFailure, GeneratedModuleNameDiagnostic, ModuleNames, TestSelection, FixturePolicy, ReferenceHarness, GeneratedFunctions, GeneratedConstruction, RuntimeAllocator, ProducerSharing, CapturedKeySharing, SourceScope, NameHygiene]
         inventory = referenceCases cases
         modes = [("--success", Success), ("--known-failures", KnownFailures), ("--all-references", AllReferences)]
         options = "--list-reference-cases" : map fst modes
@@ -152,6 +155,7 @@ runGroup _ RuntimeAllocator = checkRuntimeAllocator
 runGroup environment ProducerSharing = requireEnvironment environment >>= checkProducerSharing
 runGroup environment CapturedKeySharing = requireEnvironment environment >>= checkCapturedKeySharing
 runGroup environment SourceScope = requireEnvironment environment >>= checkSourceScopeLifecycle
+runGroup _ NameHygiene = checkNameHygiene
 
 requireEnvironment :: Maybe ReferenceEnvironment -> IO ReferenceEnvironment
 requireEnvironment = maybe (fail "internal error: reference environment was not prepared") pure

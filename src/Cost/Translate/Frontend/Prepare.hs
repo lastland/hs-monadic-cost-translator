@@ -21,7 +21,8 @@ import GHC.Core.Type (splitTyConApp_maybe)
 import GHC.Driver.Session (xopt)
 import GHC.LanguageExtensions.Type qualified as Extension
 import GHC.Paths (libdir)
-import GHC.Types.Name (getOccString)
+import GHC.Types.Name (getOccString, nameOccName)
+import GHC.Types.Name.Occurrence (OccName)
 import GHC.Types.Var (isId, varName)
 import GHC.Unit.Module.ModGuts (mg_binds)
 import System.FilePath (takeDirectory)
@@ -64,8 +65,14 @@ generateChecked file target flags parsed = do
             pure (checkedExpressions checked source typed cores)
         Nothing -> pure (ExpressionEvidence Map.empty Map.empty)
     strictValues <- liftIO (strictWhnfBindings session checked)
+    preludeModule <- findModule (mkModuleName "Prelude") Nothing
+    preludeInfo <- getModuleInfo preludeModule
+    exports <- case preludeInfo of
+        Nothing -> fail "Prelude export information is unavailable"
+        Just info -> pure (Set.fromList (map nameOccName (modInfoExports info)))
     pure $
         renderChecked
+            exports
             file
             target
             flags
@@ -76,6 +83,7 @@ generateChecked file target flags parsed = do
             strictValues
 
 renderChecked ::
+    Set.Set OccName ->
     FilePath ->
     String ->
     DynFlags ->
@@ -85,13 +93,14 @@ renderChecked ::
     ExpressionEvidence ->
     Set.Set Name ->
     (Either Diagnostic String, String)
-renderChecked file target flags summary checked desugared evidence strict =
+renderChecked exports file target flags summary checked core evidence strict =
     case tm_renamed_source checked of
         Just (group, imports, _, _, _) ->
             let info = tm_checked_module_info checked
                 datatypes = [t | ATyCon t <- modInfoTyThings info]
                 emit =
                     emitModule
+                        exports
                         strict
                         target
                         (moduleNameString (moduleName (ms_mod summary)))
@@ -110,7 +119,7 @@ renderChecked file target flags summary checked desugared evidence strict =
                     checkConversionExports
                         (modInfoExports info)
                         datatypes
-                    validateComparisons (mg_binds (coreModule desugared))
+                    validateComparisons (mg_binds (coreModule core))
                 sourceDeclarations = hsmodDecls (unLoc (parsedSource checked))
                 render (ast, sections, extensions) =
                     prettyModule flags extensions ast sections

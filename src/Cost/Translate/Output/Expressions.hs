@@ -48,7 +48,7 @@ call :: String -> [Expr] -> Expr
 call = app . v
 
 ret :: Expr -> Expr
-ret x = call "pure" [x]
+ret x = call "Prelude.pure" [x]
 
 applicative :: Expr -> [Expr] -> Expr
 applicative f [] = ret f

@@ -135,7 +135,7 @@ phantomAllocation signatures env name action ty = do
     root <- Map.lookup name (plannedAnchors plan)
     allocate <- Map.lookup name (plannedBodies plan)
     let value = O.caseE (O.v "produced") branches
-        retag = O.app (typedOperation "pure" payload) [value]
+        retag = O.app (typedOperation "Prelude.pure" payload) [value]
         body =
             suspendPayload payload $
                 O.doE [O.bind "produced" (O.v "producer")] retag
@@ -334,7 +334,7 @@ instantiatePayload = O.lam [O.p "payload"] (O.v "payload")
 data PayloadOperand = Reuse String O.Expr | Allocate String O.Expr O.Expr
 
 assemblePayload :: O.Ty -> O.Expr -> [PayloadOperand] -> O.Expr
-assemblePayload ty con [] = O.app (typedOperation "pure" ty) [con]
+assemblePayload ty con [] = O.app (typedOperation "Prelude.pure" ty) [con]
 assemblePayload ty con (Reuse _ thunk : rest) =
     assemblePayload ty (O.app con [thunk]) rest
 assemblePayload _ con fields =

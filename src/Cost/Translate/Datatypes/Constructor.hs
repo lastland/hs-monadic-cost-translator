@@ -10,6 +10,7 @@ import Control.Monad (unless, when)
 import Cost.Translate.Datatypes.Types (render)
 import Cost.Translate.Kinds (visibleArguments)
 import Cost.Translate.Names (generatedName, sourceConstructor)
+import Cost.Translate.Output (patternFor)
 import Cost.Translate.Output qualified as O
 import Data.List (nubBy)
 import GHC
@@ -88,9 +89,6 @@ withWitnesses constraints body = foldr wrap body constraints
     where
         wrap c rest = O.call "withConstraint" [proxy c, rest]
         proxy c = O.ann (O.v "Proxy") (O.tc "Proxy" [c])
-
-patternFor :: String -> [String] -> O.Pat
-patternFor con = O.conP con . map O.p
 
 targetSuffix :: String
 targetSuffix = "T"

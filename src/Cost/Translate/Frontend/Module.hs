@@ -11,7 +11,7 @@ import Cost.Translate.Frontend.Sections
 import Cost.Translate.Frontend.Syntax (arity)
 import Cost.Translate.Names (generatedName)
 import Cost.Translate.Output qualified as O
-import Cost.Translate.Pretty (Section)
+import Cost.Translate.Pretty (Section (..))
 import Cost.Translate.Sharing (Specialization)
 import Cost.Translate.Sharing.Producer (emitProducer, planProducers)
 import Cost.Translate.Specialize (specializeHelpers)
@@ -20,8 +20,10 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import GHC
 import GHC.LanguageExtensions.Type qualified as Extension
+import GHC.Types.Name.Occurrence (OccName, isDataOcc, isTcOcc)
 
 emitModule ::
+    Set.Set OccName ->
     Set.Set Name ->
     String ->
     String ->
@@ -33,10 +35,11 @@ emitModule ::
     Map.Map Name Typed.FunctionType ->
     HsGroup GhcRn ->
     (Either String (HsModule GhcPs, [Section], [Extension.Extension]), String)
-emitModule strict target source hash dts raw literals evidence checked group =
+emitModule exports strict target src hash dts raw lits evidence checked group =
     ( moduleResult
+        exports
         target
-        source
+        src
         hash
         (not (Map.null helperTypes))
         env
@@ -61,7 +64,7 @@ emitModule strict target source hash dts raw literals evidence checked group =
             moduleEnvironment
                 strict
                 dts
-                literals
+                lits
                 types
                 evidence {occurrenceTypes = adjustedHints}
                 checkedScopes
@@ -75,6 +78,7 @@ emitModule strict target source hash dts raw literals evidence checked group =
                 constructorEnv
 
 moduleResult ::
+    Set.Set OccName ->
     String ->
     String ->
     Bool ->
@@ -83,7 +87,7 @@ moduleResult ::
     Map.Map Name [Specialization] ->
     HsGroup GhcRn ->
     Either String (HsModule GhcPs, [Section], [Extension.Extension])
-moduleResult target source hash helpers initial specialized group = do
+moduleResult exports target source hash helpers initial specialized group = do
     mapM_ checkRecursiveValues groups
     (datatypeSupport, kindSupport, datatypeDeclarations) <-
         emitDatatypeSections datatypes
@@ -98,13 +102,18 @@ moduleResult target source hash helpers initial specialized group = do
                 datatypeDeclarations
                 declarations
         extensions =
-            moduleExtensions
-                hash
-                (not (Map.null specialized))
-                helpers
-                env
-                declarations
-        imports = moduleImports source reserved sections
+            [Extension.PatternSynonyms | any isDataOcc hidden]
+                ++ [Extension.ExplicitNamespaces | any isTcOcc hidden]
+                ++ moduleExtensions
+                    hash
+                    (not (Map.null specialized))
+                    helpers
+                    env
+                    declarations
+        hidden =
+            Set.intersection exports $
+                O.declaredNames (concatMap sectionDeclarations sections)
+        imports = moduleImports source hidden sections
     pure (O.moduleD target imports [], sections, extensions)
     where
         groups = topLevelGroups group

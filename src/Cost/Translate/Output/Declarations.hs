@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+
 module Cost.Translate.Output.Declarations
     ( sig
     , val
@@ -14,14 +16,18 @@ module Cost.Translate.Output.Declarations
     , recordD
     , constructor
     , dataWith
+    , declaredNames
     ) where
 
 import Cost.Translate.Output.Ast (Binder, Decl, Expr, Pat, Ty, rdr)
 import Cost.Translate.Output.Binders (constraintPar, qtvs, signature)
+import Data.IntMap.Strict qualified as IntMap
+import Data.Set qualified as Set
 import GHC hiding (Pat, Stmt)
 import GHC.Data.Bag (listToBag)
 import GHC.Types.Basic (Origin (..), TopLevelFlag (..), appPrec)
-import GHC.Types.Name.Occurrence (dataName, tcName, varName)
+import GHC.Types.Name.Occurrence (OccName, dataName, tcName, varName)
+import GHC.Types.Name.Reader (rdrNameOcc)
 
 sig :: String -> Ty -> Decl
 sig name ty =
@@ -136,7 +142,7 @@ classD predicates name bs members =
                 (qtvs bs)
                 Prefix
                 []
-                [noLocA s | L _ (SigD _ s) <- members]
+                (mkClassOpSigs [noLocA s | L _ (SigD _ s) <- members])
                 (listToBag [noLocA binding | L _ (ValD _ binding) <- members])
                 []
                 []
@@ -249,3 +255,24 @@ dataWith name bs cons =
                 )
             )
         )
+
+declaredNames :: [Decl] -> Set.Set OccName
+declaredNames = Set.fromList . map rdrNameOcc . concatMap declaredBinders
+
+declaredBinders :: Decl -> [RdrName]
+declaredBinders (L loc (TyClD _ declaration)) =
+    typeBinders (hsLTyClDeclBinders (L loc declaration))
+declaredBinders (L _ (ValD _ binding)) =
+    collectHsBindBinders CollNoDictBinders binding
+declaredBinders _ = []
+
+typeBinders :: TyDeclBinders 'Parsed -> [RdrName]
+typeBinders binders =
+    map (unLoc . fst) (tyDeclMainBinder binders : tyDeclATs binders)
+        ++ map unLoc (tyDeclOpSigs binders)
+        ++ map (unLoc . fst) (consWithFieldIndices constructors)
+        ++ map
+            (unLoc . foLabel . unLoc)
+            (IntMap.elems (consFields constructors))
+    where
+        constructors = tyDeclConsWithFields binders

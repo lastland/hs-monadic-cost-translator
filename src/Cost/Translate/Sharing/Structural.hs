@@ -88,7 +88,7 @@ constructorView target views =
         fields = ["payload" ++ show n | n <- [0 .. length views - 1]]
 
 viewMapper :: View -> O.Expr
-viewMapper Preserve = O.v "id"
+viewMapper Preserve = O.v "Prelude.id"
 viewMapper (Convert convert) = convert
 viewMapper (ListView view) = O.call "mapListT" [viewMapper view]
 viewMapper (MaybeView view) = maybeMapper view

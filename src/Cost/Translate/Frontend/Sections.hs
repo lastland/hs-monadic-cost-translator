@@ -24,7 +24,7 @@ import Data.Set qualified as Set
 import GHC
 import GHC.Core.Type (splitForAllTyVars)
 import GHC.LanguageExtensions.Type qualified as Extension
-import GHC.Types.Name.Occurrence (occNameString)
+import GHC.Types.Name.Occurrence (OccName, occNameString)
 
 moduleSections ::
     String -> Env -> [O.Decl] -> [O.Decl] -> [O.Decl] -> [O.Decl] -> [Section]
@@ -87,11 +87,15 @@ moduleExtensions magicHash specialized helpers env declarations =
             | otherwise = basicExtensions
 
 moduleImports ::
-    String -> Set.Set String -> [Section] -> [LImportDecl GhcPs]
+    String -> Set.Set OccName -> [Section] -> [LImportDecl GhcPs]
 moduleImports source reserved sections =
-    [ if null hidden
-        then O.importD "Prelude" Nothing
-        else O.hideImport "Prelude" hidden
+    [ fmap
+        (\declaration -> declaration {ideclAs = Just unqualifiedPrelude})
+        ( if null hidden
+            then O.importD prelude Nothing
+            else O.hideImport prelude hidden
+        )
+    , O.importD prelude (Just prelude)
     ]
         ++ [O.importD "Data.Kind" Nothing | "Type" `Set.member` unqualified]
         ++ [O.importD "Data.Proxy" Nothing | "Proxy" `Set.member` unqualified]
@@ -108,23 +112,11 @@ moduleImports source reserved sections =
             , qualifiedImport "Data.Void" "Void"
             ]
     where
+        prelude = "Prelude"
+        unqualifiedPrelude = noLocA (mkModuleName "UnqualifiedPrelude")
         names = collect (concatMap sectionDeclarations sections) :: [RdrName]
         usedQualifiers = Set.fromList [moduleNameString q | Qual q _ <- names]
         unqualified = Set.fromList [occNameString o | Unqual o <- names]
-        hidden = Set.toList (Set.filter isPreludeExport reserved)
+        hidden = Set.toList reserved
         qualifiedImport name alias =
             [O.importD name (Just alias) | alias `Set.member` usedQualifiers]
-
-isPreludeExport :: String -> Bool
-isPreludeExport name =
-    name
-        `elem` [ "mapM"
-               , "mapM_"
-               , "sequence"
-               , "sequence_"
-               , "foldr"
-               , "foldl"
-               , "filter"
-               , "zipWith"
-               , "concatMap"
-               ]
