@@ -1,7 +1,7 @@
 # External Memorist runtime
 
 Git pins [`hs-pbt/`](../hs-pbt) to upstream commit
-[`09ba3288`](https://github.com/hzelkatz/memorist-hs-pbt/commit/09ba328838bd38d0becf774c894fb3bbb2551425).
+[`7ef48856`](https://github.com/hzelkatz/memorist-hs-pbt/commit/7ef48856777ad0165b3bcdcfb0a49c22288390e5).
 The submodule tracks `main` for updates. The translator package does not depend on
 `MemoristANT` at build time.
 
@@ -17,7 +17,7 @@ git submodule update --init -- hs-pbt
 stack build MemoristANT:lib
 ```
 
-The reference suite checks the source fingerprints of ten runtime modules
+The reference suite checks the source fingerprints of eight runtime modules
 against the constants in [`test/ConstructionRuntime.hs`](../test/ConstructionRuntime.hs).
 When updating the pin, review the changes to those modules before accepting new
 fingerprints from the rebuilt GHC interfaces (`ghc --show-iface`, `src_hash`).
@@ -29,18 +29,18 @@ dependency.
 
 ## Interface
 
-`Memorist.Memorist` exposes the ANT runtime. The package does not expose
+`Memorist.Memorist` is the public ANT runtime facade. `MemoristANT.cabal` hides
+the internal modules (`Memorist.Base.*`, `Memorist.Data.Interface`,
+`Memorist.Data.Interface.*`, and `Memorist.Infer.Infer`) and does not expose
 `Memorist.Base.Strict`. The public `MemoristT` is abstract: clients can observe
 it with `runMT`, but cannot use record update or `MonadState` to rewind a live
 allocator. The `Memorist` class uses `m -> s` to infer the state type for
 observers such as `eval1`.
 
-ANT keeps `genName` and `enclose` private. `lazy` allocates a named thunk; forcing
-that thunk more than once in one computation counts its work once. For example,
-`Memorist.Example.ListInf.scanlM` returns its initial result before it inspects
-the input list; the tail thunk inspects the input only when demanded. Observers
-can still run separate computations, and the public thunk constructors let
-clients construct their own metadata.
+ANT keeps `genName` and `enclose` private. `lazy` allocates a named thunk;
+forcing that thunk more than once in one computation counts its work once.
+Observers can still run separate computations, and the public thunk constructors
+let clients construct their own metadata.
 
 ## Check the contract
 

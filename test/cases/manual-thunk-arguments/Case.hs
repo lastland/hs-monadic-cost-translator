@@ -3,7 +3,6 @@ module Case (probes) where
 import Control.Monad (replicateM, replicateM_, (>=>))
 import Data.List (elemIndex)
 import Generated
-import qualified Memorist.Base.Thunk as MT
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
 import ReferenceSupport
@@ -158,7 +157,7 @@ resources :: M.MemoristM a -> (a, Maybe Int, Integer)
 resources program =
     let (result, next) = M.runM program M.nzero
     in (M.value result, elemIndex next (take 32 (iterate M.nnext M.nzero)),
-        MT.toInteger (M.costAnnot result))
+        M.toInteger (M.costAnnot result))
 
 boxResources :: (M.Th Int -> M.MemoristM (BoxT Int)) -> ([Bool], Maybe Int, Integer)
 boxResources make = resources $ do

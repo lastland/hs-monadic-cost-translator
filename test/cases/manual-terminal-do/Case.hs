@@ -3,7 +3,6 @@ module Case (probes) where
 import Control.Monad (replicateM, replicateM_)
 import Data.List (elemIndex)
 import Generated
-import qualified Memorist.Base.Thunk as MT
 import qualified Memorist.Memorist as M
 import ReferenceSupport
 import qualified TerminalDo as Source
@@ -49,4 +48,4 @@ resources :: Choice -> Bool -> (Int, Maybe Int, Integer)
 resources call flag =
     let (result, next) = M.runM (M.fromPure3 call flag (5 :: Int) (9 :: Int)) M.nzero
     in (M.value result, elemIndex next (take 16 (iterate M.nnext M.nzero)),
-        MT.toInteger (M.costAnnot result))
+        M.toInteger (M.costAnnot result))

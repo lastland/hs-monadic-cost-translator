@@ -2,7 +2,6 @@ module Case (probes) where
 
 import Control.Monad (replicateM, replicateM_, (>=>))
 import Generated
-import qualified Memorist.Base.Thunk as MT
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
 import ReferenceSupport
@@ -109,7 +108,7 @@ pairResources make =
         (inputName, firstName, secondName) = M.value result
     in ([firstName == inputName, secondName == inputName, firstName == secondName,
          next == M.nnext inputName, next == M.nnext (M.nnext inputName)],
-        MT.toInteger (M.costAnnot result))
+        M.toInteger (M.costAnnot result))
 
 numericSource :: Sample -> Int
 numericSource s = repeats s *

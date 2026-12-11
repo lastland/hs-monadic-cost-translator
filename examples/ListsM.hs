@@ -16,7 +16,6 @@ import Prelude
 
 import qualified Memorist.Data.List as L
 import qualified Memorist.Example.List as ML
-import qualified Memorist.Example.ListInf as MI
 import qualified Memorist.Memorist as M
 import qualified Test.QuickCheck as QC
 
@@ -190,21 +189,6 @@ instance (GeneratedDemand a, GeneratedDemand b) =>
 
 -- ==== Module-specific: translated bindings from Lists ====
 
-multiplyM :: M.Th Integer -> M.Th Integer -> M.MemoristM Integer
-multiplyM x y
-  = do (M.tick :: M.MemoristM ())
-       xValue <- M.force (x :: M.Th Integer)
-       yValue <- M.force (y :: M.Th Integer)
-       pure (xValue * yValue)
-
-runningProductsM ::
-  M.Th (L.ListT Integer) -> M.MemoristM (L.ListT Integer)
-runningProductsM xs
-  = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy (pure multiplyM)
-       arg1 <- M.lazy (pure (1 :: Integer))
-       MI.scanlM arg0 arg1 (xs :: M.Th (L.ListT Integer))
-
 singletonM :: forall (a :: Type). M.Th a -> M.MemoristM (L.ListT a)
 singletonM x
   = do (M.tick :: M.MemoristM ())
@@ -299,13 +283,6 @@ takeM n arg0
                          (do arg4 <- M.lazy (pure (nValue - (1 :: Int)))
                              M.lazy (takeM arg4 xs))
 
-runningProductsPrefixM ::
-  M.Th Int -> M.Th (L.ListT Integer) -> M.MemoristM (L.ListT Integer)
-runningProductsPrefixM n xs
-  = do (M.tick :: M.MemoristM ())
-       arg1 <- M.lazy (runningProductsM (xs :: M.Th (L.ListT Integer)))
-       takeM (n :: M.Th Int) arg1
-
 repeatM :: forall (a :: Type). M.Th a -> M.MemoristM (L.ListT a)
 repeatM x
   = do (M.tick :: M.MemoristM ())
@@ -358,19 +335,6 @@ restM n
                      ML.tailM arg1)
        ML.headM arg0
 
-factorialsM :: M.MemoristM (L.ListT Integer)
-factorialsM
-  = do arg0 <- M.lazy
-                 (do arg1 <- M.lazy (pure (1 :: Integer))
-                     streamM arg1)
-       runningProductsM arg0
-
-factorialPrefixM :: M.Th Int -> M.MemoristM (L.ListT Integer)
-factorialPrefixM n
-  = do (M.tick :: M.MemoristM ())
-       arg1 <- M.lazy (factorialsM :: M.MemoristM (L.ListT Integer))
-       takeM (n :: M.Th Int) arg1
-
 alwaysM :: forall (p :: Type). M.Th p -> M.MemoristM Bool
 alwaysM x
   = do (M.tick :: M.MemoristM ())
@@ -385,17 +349,6 @@ filteredM x
                                (L.ConsT x <$> M.lazy (pure (error "source undefined")))
                      ML.filterM arg1 arg2)
        ML.headM arg0
-
-condM :: forall (a :: Type). M.Th a -> M.MemoristM (L.ListT a)
-condM n
-  = do (M.tick :: M.MemoristM ())
-       condition <- ((pure (error "source undefined") ::
-                        M.MemoristM Bool) ::
-                       M.MemoristM Bool)
-       if condition then
-           L.ConsT n <$> M.lazy (pure L.NilT)
-       else
-           pure L.NilT
 
 addM ::
   forall (a :: Type). Num a => M.Th a -> M.Th a -> M.MemoristM a
@@ -434,15 +387,6 @@ zippedM x
                      arg3 <- M.lazy
                                (L.ConsT x <$> M.lazy (pure (error "source undefined")))
                      ML.zipWithM arg1 arg2 arg3)
-       ML.headM arg0
-
-scannedM :: forall (a :: Type). Num a => M.Th a -> M.MemoristM a
-scannedM x
-  = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy
-                 (do arg1 <- M.lazy (pure addM)
-                     arg3 <- M.lazy (condM x)
-                     MI.scanlM arg1 x arg3)
        ML.headM arg0
 
 bumpM :: forall (a :: Type). Num a => M.Th a -> M.MemoristM a

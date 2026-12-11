@@ -47,8 +47,6 @@ extra-source-files:
     test/CommentPolicy.hs
     test/OutputAstProbe.hs
     test/RuntimeFilterGate.hs
-    test/RuntimeScanlGate.hs
-    test/RuntimeScanlCandidate.hs
     test/RuntimePolymorphicSharingGate.hs
     test/RuntimeHigherKindedGate.hs
 

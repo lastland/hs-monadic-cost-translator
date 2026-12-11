@@ -1,7 +1,7 @@
 {-# OPTIONS_GHC -Wno-name-shadowing #-}
 module LocalShadowing where
 
-import Memorist.Base.Core
+import Memorist.Memorist
 
 -- These binders are user functions, not the imported runtime definitions.
 ordinary :: Int -> Int

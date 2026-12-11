@@ -14,7 +14,6 @@ module DemandSupport
 import Control.Exception (evaluate)
 import Control.Monad (unless, when)
 import qualified Memorist.Memorist as M
-import qualified Memorist.Base.Thunk as MT
 import Memorist.Data.List (ListT(..), ListD(..))
 import Protocol (Plan(..), DemandBatch(..), DemandObservation(..))
 import System.Timeout (timeout)
@@ -164,7 +163,7 @@ checkBatch codec result batch = do
 measureTyped :: M.Demand a => DemandCodec a -> M.Annotated a -> M.Dem a -> IO (Plan, Integer)
 measureTyped codec result demand = do
     let actual = observeDemand codec (M.value result) demand
-        ticks = MT.toInteger (M.calcCost result demand)
+        ticks = M.toInteger (M.calcCost result demand)
     finitePlan actual
     _ <- evaluate ticks
     pure (actual, ticks)

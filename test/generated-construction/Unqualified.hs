@@ -1,7 +1,6 @@
 module Unqualified where
 
-import Memorist.Base.Core (Annotated, eval1)
-import Memorist.Base.ANT (MemoristM)
+import Memorist.Memorist (Annotated, MemoristM, eval1)
 
 evaluate :: MemoristM Int -> Annotated Int
 evaluate = eval1

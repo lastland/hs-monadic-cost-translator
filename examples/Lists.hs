@@ -14,10 +14,6 @@ summedFromLeft x = foldl add 0 [x, x]
 
 zipped x = head (zipWith add (x : undefined) (x : undefined))
 
-cond n = if (undefined :: Bool) then [n] else []
-
-scanned x = head (scanl add x (cond x))
-
 always x = True
 
 filtered x = head (filter always (x : undefined))
@@ -69,18 +65,3 @@ singleton x = [x]
 concatMapSingleton, concatOfMapSingleton :: [a] -> [a]
 concatMapSingleton xs = concatMap singleton xs
 concatOfMapSingleton xs = concatRight (map singleton xs)
-
-multiply :: Integer -> Integer -> Integer
-multiply x y = x * y
-
-runningProducts :: [Integer] -> [Integer]
-runningProducts xs = scanl multiply 1 xs
-
-runningProductsPrefix :: Int -> [Integer] -> [Integer]
-runningProductsPrefix n xs = take n (runningProducts xs)
-
-factorials :: [Integer]
-factorials = runningProducts (stream 1)
-
-factorialPrefix :: Int -> [Integer]
-factorialPrefix n = take n factorials

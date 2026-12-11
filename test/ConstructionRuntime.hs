@@ -40,7 +40,7 @@ data Runtime = Runtime
     , standardNames :: [(String, Name)]
     }
 
--- Audited against hs-pbt at 09ba3288 and its loaded mi_src_hash. Keep
+-- Audited against hs-pbt at 7ef48856 and its loaded mi_src_hash. Keep
 -- these fixed: re-resolving an old Name must not certify changed library code.
 -- Installed/sdist tests need the matching interfaces, not a source checkout.
 pins :: [(String, Fingerprint)]
@@ -52,17 +52,14 @@ pins =
     , ("Memorist.Data.Interface.Data", Fingerprint 0xb82378992011237e 0x3025c905fd5cee2c)
     , ("Memorist.Data.Interface.Demand", Fingerprint 0x62a1f4f9a2d1afbb 0x4911b3278d1bc4e6)
     , ("Memorist.Data.List", Fingerprint 0xa1764b3b79c4468c 0x595ccc8538e28252)
-    , ("Memorist.Example.List", Fingerprint 0xc70b2a3d898b9386 0x3d002d3ae6f4e6ac)
-    , ("Memorist.Example.ListInf", Fingerprint 0x148a66a629cfa0a8 0xadae6a649ebe6b23)
-    , ("Memorist.Example.NewtonRaphson", Fingerprint 0x686750ed6cad4a63 0xa2069a8499f75808)
+    , ("Memorist.Example.List", Fingerprint 0xe6a99249e23df71f 0xaf52e51add9b7b3f)
     ]
 
 runtime :: Ghc Runtime
 runtime = do
     root <- findModule (mkModuleName "Memorist.Memorist") Nothing
     owners <- forM pins $ \(label, expected) -> do
-        actual <- findModule (mkModuleName label) Nothing
-        unless (moduleUnit actual == moduleUnit root) (fatalSetupFailure ("construction setup: runtime unit mismatch: " ++ label))
+        let actual = mkModule (moduleUnit root) (mkModuleName label)
         info <- getModuleInfo actual >>= maybe (fatalSetupFailure ("construction setup: missing module: " ++ label)) pure
         iface <- maybe (fatalSetupFailure ("construction setup: missing interface: " ++ label)) pure (modInfoIface info)
         unless (mi_module iface == actual && mi_src_hash iface == expected) $
@@ -145,7 +142,6 @@ summaries =
     [("Memorist.Base.Core", name, Primitive) | name <- ["lazy", "force", "tick"]] ++
     [("Memorist.Example.List", name, Derived) | name <-
         ["headM", "tailM", "filterM", "mapMM", "foldrM", "foldlM", "zipWithM", "concatMapM", "appendM"]] ++
-    [("Memorist.Example.ListInf", "scanlM", Derived), ("Memorist.Example.NewtonRaphson", "repeatlyM", Derived)] ++
     [("Memorist.Data.Interface.Data", name, Representation) | name <- ["NothingT", "JustT", "PairT"]] ++
     [("Memorist.Data.List", name, Representation) | name <- ["NilT", "ConsT"]] ++
     [("Memorist.Data.Interface.Demand", name, DemandData) | name <- ["Skip", "Need", "NothingD", "JustD", "PairD"]] ++

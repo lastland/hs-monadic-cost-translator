@@ -4,7 +4,6 @@ import Generated
 import ReferenceSupport
 import qualified Memorist.Memorist as M
 import qualified Memorist.Data.List as ML
-import qualified Memorist.Base.Thunk as MT
 import qualified Example as Source
 
 probes :: [Probe]
@@ -16,12 +15,12 @@ probes =
           (\s -> pure (callerBox s))
     , snapshot "caller/arbitrary-accounting" $ \s ->
           let box@(BoxT field) = callerBox s
-          in (abstractBox box, MT.toInteger (MT.acost (MT.tannot field)),
-              MT.toInteger (M.sumcost (M.usage box (M.fullDemand box))))
+          in (abstractBox box, M.toInteger (M.acost (M.tannot field)),
+              M.toInteger (M.sumcost (M.usage box (M.fullDemand box))))
     ]
 
 callerBox :: Sample -> BoxT
-callerBox s = BoxT (MT.Th (MT.fromInt 17) (number s) (MT.Annot (MT.Cost 1) MT.empty))
+callerBox s = BoxT (M.Th (M.fromInt 17) (number s) (M.Annot (M.Cost 1) M.empty))
 
 abstractBox :: BoxT -> Int
 abstractBox box = case M.abstract box of Source.Box n -> n

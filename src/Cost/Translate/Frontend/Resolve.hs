@@ -36,7 +36,6 @@ resolveBuiltin name
     | builtin name listModule "head" = Just (Function "ML.headM" 1)
     | builtin name listModule "tail" = Just (Function "ML.tailM" 1)
     | builtin name listModule "filter" = Just (Function "ML.filterM" 2)
-    | builtin name listModule "scanl" = Just (Function "MI.scanlM" 3)
     | builtin name "GHC.Internal.Base" "map" = Just (Function "ML.mapMM" 2)
     | builtin name "GHC.Internal.Base" "foldr" = Just (Function "ML.foldrM" 3)
     | builtin name foldableModule "foldr" = Just (Function "foldrT" 3)
@@ -47,18 +46,6 @@ resolveBuiltin name
     | builtin name listModule "zipWith" = Just (Function "ML.zipWithM" 3)
     | builtin name listModule "concatMap" =
         Just (Function "ML.concatMapM" 2)
-    | builtin name "Memorist.Example.NewtonRaphson" "repeatly" =
-        Just
-            ( Adapter
-                ( O.lam
-                    (map O.p ["tf", "tx"])
-                    ( O.doE
-                        [O.bind "f" (O.call "M.force" [O.v "tf"])]
-                        (O.call "MN.repeatlyM" [O.v "f", O.v "tx"])
-                    )
-                )
-                2
-            )
     | Just adapter <- primitiveAdapter name = Just (Adapter adapter 2)
     | otherwise = Nothing
     where

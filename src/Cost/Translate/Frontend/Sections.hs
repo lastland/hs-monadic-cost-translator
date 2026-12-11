@@ -104,8 +104,6 @@ moduleImports source reserved sections =
             , qualifiedImport source "Source"
             , qualifiedImport "Test.QuickCheck" "QC"
             , qualifiedImport "Memorist.Example.List" "ML"
-            , qualifiedImport "Memorist.Example.ListInf" "MI"
-            , qualifiedImport "Memorist.Example.NewtonRaphson" "MN"
             , qualifiedImport "Memorist.Data.List" "L"
             , qualifiedImport "Data.Void" "Void"
             ]

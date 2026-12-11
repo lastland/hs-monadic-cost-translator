@@ -18,10 +18,10 @@
 module Probes where
 
 import Control.Exception ( SomeException, evaluate, try )
-import qualified Memorist.Base.Thunk as MT ( toInteger )
 import Memorist.Data.List ( ListD (..), ListT (..) )
 import qualified Memorist.Example.List as ML ( concatM, foldrM, headM, mapMM, takeM )
 import Memorist.Memorist
+import qualified Memorist.Memorist as M ( toInteger )
 import qualified Test.QuickCheck as QC
 
 --------------------------------------------------------------------------------
@@ -30,27 +30,27 @@ import qualified Test.QuickCheck as QC
 
 -- | Cost of @fM x@ under 'fullDemand', as an 'Integer'.
 full1 :: (Memorist s m, Repr a, Demand b) => (Th (Rep a) -> m b) -> a -> Integer
-full1 fM x = MT.toInteger (infcost (fromPure1 fM x) fullDemand)
+full1 fM x = M.toInteger (infcost (fromPure1 fM x) fullDemand)
 
 full2
     :: (Memorist s m, Repr a, Repr b, Demand c)
     => (Th (Rep a) -> Th (Rep b) -> m c) -> a -> b -> Integer
-full2 fM x y = MT.toInteger (infcost (fromPure2 fM x y) fullDemand)
+full2 fM x y = M.toInteger (infcost (fromPure2 fM x y) fullDemand)
 
 full3
     :: (Memorist s m, Repr a, Repr b, Repr c, Demand d)
     => (Th (Rep a) -> Th (Rep b) -> Th (Rep c) -> m d) -> a -> b -> c -> Integer
-full3 fM x y z = MT.toInteger (infcost (fromPure3 fM x y z) fullDemand)
+full3 fM x y z = M.toInteger (infcost (fromPure3 fM x y z) fullDemand)
 
 -- | Cost of @fM x@ under an explicit demand (partial-demand checks).
 part1
     :: (Memorist s m, Repr a, Demand b)
     => (Th (Rep a) -> m b) -> a -> Dem b -> Integer
-part1 fM x d = MT.toInteger (infcost' (fromPure1 fM x) d)
+part1 fM x d = M.toInteger (infcost' (fromPure1 fM x) d)
 
 -- | Compare costs under a single demand drawn from the left result.
 sameCostOnDemand :: (Memorist s m, DemandArb a) => m a -> m a -> QC.Property
-sameCostOnDemand lhs rhs = exactly lhs $ \_ d -> MT.toInteger (infcost' rhs d)
+sameCostOnDemand lhs rhs = exactly lhs $ \_ d -> M.toInteger (infcost' rhs d)
 
 len :: [a] -> Integer
 len = fromIntegral . length
@@ -638,7 +638,7 @@ p6ElemBottom :: [Int]
 p6ElemBottom = 1 : error "p6-bottom-tail"
 
 p6PartialDemandCost :: Integer
-p6PartialDemandCost = MT.toInteger (infcost' m (ConsD (Need 0) Skip))
+p6PartialDemandCost = M.toInteger (infcost' m (ConsD (Need 0) Skip))
   where
     m :: MemoristM (ListT Int)
     m = do

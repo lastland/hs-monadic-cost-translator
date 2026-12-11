@@ -28,7 +28,7 @@ import GHC
     ( ClsInstDecl(..), GRHS(..), GRHSs(..), GhcPs, HsBindLR(FunBind), HsDecl(..)
     , HsModule(..), HsType(..), InstDecl(ClsInstD), LHsBind, LPat, Match(..), MatchGroup(..), Pat(BangPat)
     , Ghc, GhcLink(NoLink), LoadHowMuch(LoadAllTargets), ModSummary(..), SuccessFlag(..), TyThing(AnId)
-    , backend, findModule, getLocA, getModSummary, getName, idType, lookupName, mkModuleName
+    , backend, findModule, getLocA, getModSummary, getName, idType, lookupName, mkModule, mkModuleName, moduleUnit
     , getSession, getSessionDynFlags, guessTarget, importPaths, mgModSummaries
     , coreModule, desugarModule, load, noBackend, parseModule, depanal
     , runGhc, setSessionDynFlags, setTargets, typecheckModule
@@ -515,15 +515,15 @@ checkGeneratedConstructionSpecimens = do
     rejects "AnnotationConstruction.hs" [(6, "Memorist.Base.Core.annotate")]
     rejects "AnnotatedConstruction.hs" [(6, "Memorist.Base.Core.Annotated")]
     rejects "QualifiedAlias.hs" [(4, "Memorist.Base.Core.value")]
-    rejects "Unqualified.hs" [(7, "Memorist.Base.Core.eval1")]
+    rejects "Unqualified.hs" [(6, "Memorist.Base.Core.eval1")]
     rejects "LetWrapper.hs" [(6, "Memorist.Base.Core.value")]
     rejects "UnusedHelper.hs" [(6, "Memorist.Base.Core.eval1")]
     rejects "Reexport.hs" [(6, "Memorist.Base.Core.value")]
     rejects "BoundaryReferences.hs"
-        [(7, "Memorist.Base.Core.eval"), (10, "Memorist.Base.Core.eval1")
-        ,(13, "Memorist.Base.Core.value"), (16, "Memorist.Base.Core.runM")
-        ,(19, "Memorist.Base.Core.runMMBT"), (20, "Memorist.Base.Core.runMBT")
-        ,(21, "Memorist.Base.Core.runAnnotT"), (22, "Memorist.Base.ANT.runMT")]
+        [(6, "Memorist.Base.Core.eval"), (9, "Memorist.Base.Core.eval1")
+        ,(12, "Memorist.Base.Core.value"), (15, "Memorist.Base.Core.runM")
+        ,(18, "Memorist.Base.Core.runMMBT"), (19, "Memorist.Base.Core.runMBT")
+        ,(20, "Memorist.Base.Core.runAnnotT"), (21, "Memorist.Base.ANT.runMT")]
     rejects "ReasoningPublication.hs" [(8, "Memorist.Base.Core.value"), (8, "Memorist.Base.Core.eval1")]
     rejects "ReasoningAPIs.hs"
         [(6, "Memorist.Infer.Infer.infcost"), (9, "Memorist.Infer.Infer.infcost'")
@@ -544,7 +544,7 @@ checkGeneratedConstructionSpecimens = do
     rejectsAt "ProtectedEq.hs" [(6, protectedEq), (10, protectedEq)]
     rejectsAt "PatternPayload.hs" [(7, "unsupported executable form: pattern synonym")]
     rejectsAt "UnknownExternal.hs" [(6, external "GHC.Internal.Data.Typeable.Internal.someTypeRep")]
-    rejects "UnknownRuntime.hs" [(7, "Memorist.Base.Extension.composeTM")]
+    rejects "UnknownRuntime.hs" [(6, "Memorist.Base.Extension.composeTM")]
     rejectsIn "ImportedWrapper.hs" "HiddenConstruction.hs" [(6, forbidden tval)]
     -- Both projections are on line 6; only the filename distinguishes them.
     rejectsDespiteImport "PairedPayload.hs" 6 "HiddenConstruction.hs" 6 (forbidden tval)
@@ -923,9 +923,9 @@ checkGeneratedConstructionSpecimens = do
         check "extra-instance" "" (marker ++ "instance Scalar Ordering\n") equality unknownEq
         check "missing-instance" "" (change "instance Scalar Char" "" marker) equality unknownEq
         check "newtype-instance" "" (marker ++ "newtype Extra = Extra Int\ninstance Scalar Extra\n") equality unknownEq
-        check "raw-thunk-instance" "import qualified Memorist.Base.Thunk as M\n"
+        check "raw-thunk-instance" "import qualified Memorist.Memorist as M\n"
             (marker ++ "instance Scalar (M.Th Int)\n") equality unknownEq
-        check "annotation-instance" "import qualified Memorist.Base.Core as M\n"
+        check "annotation-instance" "import qualified Memorist.Memorist as M\n"
             (marker ++ "instance Scalar (M.Annotated Int)\n") equality unknownEq
         check "demand-instance" "import qualified Memorist.Memorist as M\n"
             (marker ++ "instance Scalar (M.MaybeD Int)\n") equality unknownEq
@@ -960,7 +960,7 @@ checkGeneratedConstructionSpecimens = do
                 fail ("an imported Scalar must not authorize comparisons:\n" ++ reports)
         withSystemTempDirectory "scalar-comparison-visible-instance-" $ \directory -> do
             let output = directory </> "Generated.hs"
-            writeFile output ("module Generated where\nimport qualified Memorist.Base.Thunk as M\n" ++ marker ++ equality ++
+            writeFile output ("module Generated where\nimport qualified Memorist.Memorist as M\n" ++ marker ++ equality ++
                 "data Bad = Bad (M.Th Int)\n" ++
                 "instance Eq Bad where\n    Bad x == Bad y = M.tval x == M.tval y\n" ++
                 "instance Ord Bad where\n    Bad x < Bad y = M.tval x < M.tval y\n")
@@ -976,7 +976,8 @@ checkGeneratedConstructionSpecimens = do
         signature <- withLoadedGenerated output $ \summary -> do
             checked <- parseModule summary >>= typecheckModule
             Just (group, _, _, _, _) <- pure (tm_renamed_source checked)
-            core <- findModule (mkModuleName "Memorist.Base.Core") (Just (mkFastString "MemoristANT"))
+            root <- findModule (mkModuleName "Memorist.Memorist") (Just (mkFastString "MemoristANT"))
+            let core = mkModule (moduleUnit root) (mkModuleName "Memorist.Base.Core")
             evaluators <- mapM (resolveValue core) ["eval", "eval1", "value"]
             case filter (`elem` collectAst group) evaluators of
                 [] -> pure ()

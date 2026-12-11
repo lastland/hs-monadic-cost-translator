@@ -25,14 +25,7 @@ test-suite cost-translate-integration
         tasty-hunit,
         QuickCheck
 
--- External-runtime regressions, including the authorized scanl correction.
-test-suite runtime-scanl
-    import:           settings
-    type:             exitcode-stdio-1.0
-    hs-source-dirs:    ../test
-    main-is:          RuntimeScanlCandidate.hs
-    build-depends:    base, MemoristANT
-
+-- External-runtime regressions.
 test-suite runtime-polymorphic-sharing
     import:           settings
     type:             exitcode-stdio-1.0

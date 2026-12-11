@@ -4,7 +4,6 @@ import Control.Monad (replicateM_)
 import Generated
 import qualified Example as Source
 import qualified Memorist.Memorist as M
-import qualified Memorist.Base.Thunk as MT
 import ReferenceSupport
 
 probes :: [Probe]
@@ -72,4 +71,4 @@ aliases make =
         (result, next) = M.runM program M.nzero
         (input, M.PairT a b) = M.value result
     in (M.tname a == input, M.tname b == input, next == M.nnext input,
-        MT.toInteger (M.costAnnot result))
+        M.toInteger (M.costAnnot result))

@@ -4,7 +4,6 @@ import Control.Monad (replicateM, replicateM_)
 import Generated
 import qualified Example as Source
 import qualified Memorist.Memorist as M
-import qualified Memorist.Base.Thunk as MT
 import qualified Memorist.Data.List as L
 import ReferenceSupport
 
@@ -163,7 +162,7 @@ boxAliases make =
             pure (M.tname x, value)) M.nzero
         (inputName, BoxT a b) = M.value result
     in (M.tname a == inputName, M.tname b == inputName, M.tname a == M.tname b,
-        next == M.nnext inputName, next == M.nnext (M.nnext inputName), MT.toInteger (M.costAnnot result))
+        next == M.nnext inputName, next == M.nnext (M.nnext inputName), M.toInteger (M.costAnnot result))
 
 tupleAliases :: (Bool, Bool, Integer)
 tupleAliases =
@@ -172,7 +171,7 @@ tupleAliases =
             value <- tupleM x
             pure (M.tname x, value)
         (inputName, M.PairT a b) = M.value result
-    in (M.tname a == inputName, M.tname b == inputName, MT.toInteger (M.costAnnot result))
+    in (M.tname a == inputName, M.tname b == inputName, M.toInteger (M.costAnnot result))
 
 listAliases :: (Bool, Bool, Integer)
 listAliases =
@@ -182,7 +181,7 @@ listAliases =
             pure (M.tname x, value)
         (inputName, L.ConsT a tailThunk) = M.value result
         L.ConsT b _ = M.tval tailThunk
-    in (M.tname a == inputName, M.tname b == inputName, MT.toInteger (M.costAnnot result))
+    in (M.tname a == inputName, M.tname b == inputName, M.toInteger (M.costAnnot result))
 
 consAliases :: (Bool, Bool, Integer)
 consAliases =
@@ -192,4 +191,4 @@ consAliases =
             value <- consM x xs
             pure (M.tname x, M.tname xs, value)
         (headName, tailName, L.ConsT a b) = M.value result
-    in (M.tname a == headName, M.tname b == tailName, MT.toInteger (M.costAnnot result))
+    in (M.tname a == headName, M.tname b == tailName, M.toInteger (M.costAnnot result))

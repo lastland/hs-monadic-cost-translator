@@ -1,25 +1,24 @@
 module BoundaryReferences where
 
-import qualified Memorist.Base.Core as Core
-import qualified Memorist.Base.ANT as ANT
+import qualified Memorist.Memorist as M
 
-evaluateReference :: Core.Memorist s m => m a -> s -> Core.Annotated a
-evaluateReference = Core.eval
+evaluateReference :: M.Memorist s m => m a -> s -> M.Annotated a
+evaluateReference = M.eval
 
-evaluateInitialReference :: Core.Memorist s m => m a -> Core.Annotated a
-evaluateInitialReference = Core.eval1
+evaluateInitialReference :: M.Memorist s m => m a -> M.Annotated a
+evaluateInitialReference = M.eval1
 
-extractReference :: Core.Annotated a -> a
-extractReference = Core.value
+extractReference :: M.Annotated a -> a
+extractReference = M.value
 
-runReference :: Core.Memorist s m => m a -> s -> (Core.Annotated a, s)
-runReference = Core.runM
+runReference :: M.Memorist s m => m a -> s -> (M.Annotated a, s)
+runReference = M.runM
 
 baseRunnerPassed, baseProjectionPassed, annotationProjectionPassed, ancestralProjectionPassed :: ()
-baseRunnerPassed = receive Core.runMMBT
-baseProjectionPassed = receive Core.runMBT
-annotationProjectionPassed = receive Core.runAnnotT
-ancestralProjectionPassed = receive ANT.runMT
+baseRunnerPassed = receive M.runMMBT
+baseProjectionPassed = receive M.runMBT
+annotationProjectionPassed = receive M.runAnnotT
+ancestralProjectionPassed = receive M.runMT
 
 receive :: a -> ()
 receive _ = ()

@@ -14,7 +14,6 @@ import Control.Exception (SomeAsyncException, SomeException, evaluate, fromExcep
 import Control.Monad (unless, when)
 import qualified DemandSupport as D
 import qualified Memorist.Memorist as M
-import qualified Memorist.Base.Thunk as MT
 import Protocol
 import System.Timeout (timeout)
 
@@ -52,7 +51,7 @@ failure = Failure
 
 cost :: M.MemoristM Int -> Integer
 cost program = let result = M.eval1 program
-    in MT.toInteger (M.calcCost result (M.fullDemand (M.value result)))
+    in M.toInteger (M.calcCost result (M.fullDemand (M.value result)))
 
 distinct :: Eq a => [a] -> Bool
 distinct [] = True
@@ -132,7 +131,7 @@ measureComputation :: (M.Demand a, Show b) =>
 measureComputation label program project demand = measured label $ do
     let result = M.eval1 program
         observed = show (project (M.value result))
-        ticks = MT.toInteger (M.calcCost result (demand (M.value result)))
+        ticks = M.toInteger (M.calcCost result (demand (M.value result)))
     _ <- evaluate (length observed)
     _ <- evaluate ticks
     pure (Returned observed (Just ticks))

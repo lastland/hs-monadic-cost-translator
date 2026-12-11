@@ -2,7 +2,7 @@
 module Main (main) where
 import Memorist.Memorist
 import Memorist.Data.List
-import qualified Memorist.Base.Thunk as MT
+import qualified Memorist.Memorist as M (toInteger)
 import Control.Monad (unless)
 
 -- Reserve one name using the external allocator; let-generalize the thunk
@@ -27,6 +27,6 @@ program = do
 
 main :: IO ()
 main = do
-    unless (correct program (5::Int) && MT.toInteger (infcost program fullDemand) == 1)
+    unless (correct program (5::Int) && M.toInteger (infcost program fullDemand) == 1)
         (fail "polymorphic binding must share its one entry tick")
     putStrLn "PASS: one reserved shared thunk at Int and Bool, value 5, cost 1"

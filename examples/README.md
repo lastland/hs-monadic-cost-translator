@@ -16,7 +16,7 @@ comparison-only ticks in the paper's manual sorting examples. See the
 
 | Source / Translation | Focus |
 | :--- | :--- |
-| [`Lists.hs`](Lists.hs) / [`ListsM.hs`](ListsM.hs) | `repeat`, `take`, `replicate`, `append`, `concatRight` vs. `concatLeft`, fused vs. unfused `map`/`concatMap`, `scanl`, infinite streams (Sections 3, 5.3, 6.2) |
+| [`Lists.hs`](Lists.hs) / [`ListsM.hs`](ListsM.hs) | `repeat`, `take`, `replicate`, `append`, `concatRight` vs. `concatLeft`, fused vs. unfused `map`/`concatMap`, infinite streams (Sections 3, 5.3, 6.2) |
 | [`InsertionSort.hs`](InsertionSort.hs) / [`InsertionSortM.hs`](InsertionSortM.hs) | Stable insertion sort reusing the untouched sorted suffix (Section 6.1, entry-ticked) |
 | [`MergeSort.hs`](MergeSort.hs) / [`MergeSortM.hs`](MergeSortM.hs) | Bottom-up merge sort with pairwise run merging (Section 6.1, entry-ticked) |
 | [`NewtonRaphson.hs`](NewtonRaphson.hs) / [`NewtonRaphsonM.hs`](NewtonRaphsonM.hs) | Lazy square-root stream with absolute and relative stopping tests |

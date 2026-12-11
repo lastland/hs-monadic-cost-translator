@@ -13,7 +13,6 @@ import qualified Memorist.Data.List as L
 import Control.Monad (unless, forM_)
 import Data.Proxy (Proxy(..))
 import qualified Test.QuickCheck as QC
-import qualified Memorist.Base.Thunk as MT
 import System.Timeout (timeout)
 
 data Higher f a = Higher (f a)
@@ -202,7 +201,7 @@ main = do
         unless (nodes demand <= budget + 1 && compatible demand &&
                 all compatible (shrinkDemandCompatible infiniteT demand))
             (fail "recursive demand budget/compatibility")
-        unless (MT.toInteger (M.infcost' program demand) == 0) (fail "conversion added ticks")
+        unless (M.toInteger (M.infcost' program demand) == 0) (fail "conversion added ticks")
     case result of
         Nothing -> fail "recursive demand generation timed out"
         Just () -> putStrLn "PASS: higher-kinded conversion / finite recursive demands / compatible shrinks / zero conversion ticks"

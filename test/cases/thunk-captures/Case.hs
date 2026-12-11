@@ -4,7 +4,6 @@ import Control.Monad (replicateM, replicateM_)
 import Generated
 import qualified Example as Source
 import qualified Memorist.Memorist as M
-import qualified Memorist.Base.Thunk as MT
 import qualified Memorist.Data.List as L
 import ReferenceSupport
 
@@ -136,7 +135,7 @@ aliasResources make sample =
             let M.PairT a b = M.tval headThunk
             in (M.tname a == inputName, M.tname b == inputName, M.tname a == M.tname b) :
                 relations (M.tval tailThunk)
-    in (relations mapped, MT.toInteger (M.costAnnot result))
+    in (relations mapped, M.toInteger (M.costAnnot result))
 
 aliasedList :: M.Th Int -> Int -> M.MemoristM (L.ListT Int)
 aliasedList _ 0 = pure L.NilT

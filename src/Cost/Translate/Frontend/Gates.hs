@@ -24,9 +24,7 @@ import GHC.Utils.Outputable
 checkImport :: LImportDecl GhcRn -> Either String ()
 checkImport located =
     unless
-        ( moduleNameString (unLoc (ideclName (unLoc located)))
-            `elem` ["Prelude", "Memorist.Example.NewtonRaphson"]
-        )
+        (moduleNameString (unLoc (ideclName (unLoc located))) == "Prelude")
         $ locatedAt (getLocA located) (Left "unsupported import")
 
 checkDeclaration :: LHsDecl GhcPs -> Either String ()

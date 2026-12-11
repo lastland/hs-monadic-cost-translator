@@ -9,7 +9,7 @@ budget-bounded QuickCheck demand generators and shrinkers.
 ## Setup and Quick Start
 
 Requires GHC 9.10.3 and Stack. `stack.yaml` pins LTS 24.22 and `QuickCheck-2.17.1.0`; Git pins
-[`hs-pbt/`](hs-pbt) to [`MemoristANT` at `09ba3288`](https://github.com/hzelkatz/memorist-hs-pbt/tree/09ba328838bd38d0becf774c894fb3bbb2551425).
+[`hs-pbt/`](hs-pbt) to [`MemoristANT` at `7ef48856`](https://github.com/hzelkatz/memorist-hs-pbt/tree/7ef48856777ad0165b3bcdcfb0a49c22288390e5).
 From the repository root, initialize the runtime, build both packages, translate
 [`examples/Basic.hs`](examples/Basic.hs) (`double x = x + x`), and open the output in GHCi:
 
@@ -68,11 +68,10 @@ QC.quickCheck $ \(x :: Int) -> M.fromPure1 doubleM x `M.exactly` \_ _ -> (1 :: I
 ## Supported Subset and Limits
 
 - **Imports and library bindings**: `cost-translate` accepts one module per run, importing only
-  `Prelude` and `Memorist.Example.NewtonRaphson` (`repeatly`). Built-in runtime replacements
-  cover `head`, `tail`, `map`, `filter`, `zipWith`, `foldr`, `foldl`, `concatMap`, `scanl`,
-  `Just`, `Nothing`, and scalar operators (`+`, `-`, `*`, `/`, `div`, `mod`, `quot`, `rem`,
-  `==`, `/=`, `<`, `>`, `<=`, `>=`, `&&`, `||`). Define other `Prelude` functions (such as
-  `(++)`, `take`, `reverse`, `abs`, and `not`) in the source module.
+  `Prelude`. Built-in runtime replacements cover `head`, `tail`, `map`, `filter`, `zipWith`,
+  `foldr`, `foldl`, `concatMap`, `Just`, `Nothing`, and scalar operators (`+`, `-`, `*`, `/`,
+  `div`, `mod`, `quot`, `rem`, `==`, `/=`, `<`, `>`, `<=`, `>=`, `&&`, `||`). Define other
+  `Prelude` functions (such as `(++)`, `take`, `reverse`, `abs`, and `not`) in the source module.
 - **Supported constructs**: Plain `data` types (recursive, non-regular, higher-kinded, record,
   infix), multi-equation functions, guards and pattern guards, `case`, `if`, `let`/`where`,
   named local functions with captures, non-recursive value bindings (including `let !x = ...`),

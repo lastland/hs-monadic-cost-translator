@@ -972,7 +972,6 @@ knownManifests =
     [("cost-translate.cabal", [Runner "cost-translate-test" ["test"] "Main.hs"])
     ,("integration/cost-translate-integration.cabal",
         [Runner "cost-translate-integration" ["test-integration", "probes"] "Main.hs"
-        ,Runner "runtime-scanl" ["../test"] "RuntimeScanlCandidate.hs"
         ,Runner "runtime-polymorphic-sharing" ["../test"] "RuntimePolymorphicSharingGate.hs"
         ,Runner "runtime-higher-kinded" ["../test"] "RuntimeHigherKindedGate.hs"])]
 
@@ -992,7 +991,7 @@ checkRegistrations = do
     pure (manifestProblems ++ extraProblems ++ runnerProblems)
   where
     runnerFiles = ["test/Main.hs", "integration/test-integration/Main.hs",
-        "test/RuntimeScanlCandidate.hs", "test/RuntimePolymorphicSharingGate.hs", "test/RuntimeHigherKindedGate.hs"]
+        "test/RuntimePolymorphicSharingGate.hs", "test/RuntimeHigherKindedGate.hs"]
 
 -- An alternate test package in a new subdirectory must not escape the audit.
 -- External dependencies, build products, hidden entries, and the gate's

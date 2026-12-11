@@ -3,7 +3,6 @@ module Case (probes) where
 import Control.Monad (replicateM, replicateM_, (>=>))
 import qualified Example as Source
 import Generated (viewsM)
-import qualified Memorist.Base.Thunk as MT
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
 import ReferenceSupport
@@ -131,5 +130,5 @@ rootNames (M.PairT aliases root) = do
 
 costIs :: M.Demand a => Integer -> M.MemoristM a -> Bool
 costIs expected program =
-    let actual = MT.toInteger (M.infcost program M.fullDemand)
+    let actual = M.toInteger (M.infcost program M.fullDemand)
     in if actual == expected then True else error ("wrong worked cost: " ++ show actual)

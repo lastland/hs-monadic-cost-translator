@@ -27,7 +27,7 @@ main = withSystemTempDirectory "output-ast-probe-" $ \root -> do
 ast :: HsModule GhcPs
 ast = O.moduleD "Main"
     [O.importD "Prelude" Nothing, O.importD "Data.Kind" Nothing,
-     O.importD "Memorist.Memorist" (Just "M"), O.importD "Memorist.Base.Thunk" (Just "MT")]
+     O.importD "Memorist.Memorist" (Just "M")]
     [ O.dataD "Box" [O.b "a"] [("Box", [O.t "a"])]
     , O.dataD "Plain" [O.b "a"] [("Plain", [a])]
     , O.dataD "Wrapped" [O.b "a"] [("Wrapped", [O.tc "M.Th" [a]])]
@@ -54,6 +54,6 @@ ast = O.moduleD "Main"
         (O.caseE (O.v "w") [(O.conP "Wrapped" [O.p "tx"], O.call "M.force" [O.v "tx"])]))
     , O.val "main" [] (O.call "print" [O.tuple
         [O.op "&&" (O.call "M.correct" [O.v "program", O.ann (O.integer 10) (O.t "Int")]) (O.call "M.correct" [O.v "converted", O.ann (O.integer 5) (O.t "Int")]),
-         O.call "MT.toInteger" [O.call "M.infcost" [O.v "program", O.v "M.fullDemand"]]]])
+         O.call "M.toInteger" [O.call "M.infcost" [O.v "program", O.v "M.fullDemand"]]]])
     ]
   where a = O.t "a"; k = O.t "k"

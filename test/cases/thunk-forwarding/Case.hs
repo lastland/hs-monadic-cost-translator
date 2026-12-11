@@ -4,7 +4,6 @@ import Control.Monad (replicateM, replicateM_)
 import Generated
 import qualified Example as Source
 import qualified Memorist.Memorist as M
-import qualified Memorist.Base.Thunk as MT
 import ReferenceSupport
 
 probes :: [Probe]
@@ -39,4 +38,4 @@ allocationRelation forward =
         (result, next) = M.runM program M.nzero
         input = M.value result
     in (next == M.nnext input, next == M.nnext (M.nnext input),
-        MT.toInteger (M.costAnnot result))
+        M.toInteger (M.costAnnot result))

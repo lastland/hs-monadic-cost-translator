@@ -66,7 +66,7 @@ rejectedClients =
                  "Alias.hs", "GenericWrapper.hs", "TransformerWrapper.hs", "Reset.hs"]] ++
     [("MemoristSuperclass.hs", ["Could not deduce", "MonadState"])
     ,("ConstructorReset.hs", ["Illegal term-level use", "M.MemoristT"])
-    ,("DirectConstructor.hs", ["Illegal term-level use", "Runtime.MemoristT"])
+    ,("DirectConstructor.hs", ["hidden module", "Memorist.Base.ANT"])
     ,("RecordUpdate.hs", ["Not in scope: record field", "M.runMT"])
     ,("Coercion.hs", ["Couldn't match", "MemoristT"])
     ,("Enclose.hs", ["Not in scope", "Runtime.enclose"])

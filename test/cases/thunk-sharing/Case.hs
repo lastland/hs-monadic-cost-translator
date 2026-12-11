@@ -4,7 +4,6 @@ import Control.Monad (replicateM, replicateM_)
 import Generated
 import qualified Example as Source
 import qualified Memorist.Memorist as M
-import qualified Memorist.Base.Thunk as MT
 import ReferenceSupport
 
 probes :: [Probe]
@@ -121,7 +120,7 @@ sharedResources =
     let result = M.eval1 observeShared
         (M.PairT a b, M.PairT c d) = M.value result
     in ([M.tname a == M.tname b, M.tname a == M.tname c, M.tname c /= M.tname d],
-        MT.toInteger (M.costAnnot result))
+        M.toInteger (M.costAnnot result))
 
 localResources :: Sample -> ([Bool], Integer)
 localResources sample =
@@ -132,4 +131,4 @@ localResources sample =
             pure (first, second)
         (M.PairT a b, M.PairT c d) = M.value result
     in ([M.tname a == M.tname b, M.tname c == M.tname d, M.tname a /= M.tname c],
-        MT.toInteger (M.costAnnot result))
+        M.toInteger (M.costAnnot result))

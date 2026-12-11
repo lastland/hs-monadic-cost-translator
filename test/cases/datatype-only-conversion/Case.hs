@@ -3,7 +3,6 @@ module Case (probes) where
 import Control.Monad (replicateM, replicateM_)
 import Generated
 import qualified Example as Source
-import qualified Memorist.Base.Thunk as MT
 import qualified Memorist.Memorist as M
 import ReferenceSupport
 
@@ -74,8 +73,8 @@ abstractValue box = case M.abstract box of Source.Box n -> n
 accounting :: BoxT -> (Int, Integer, Integer)
 accounting box =
     ( abstractValue box
-    , MT.toInteger (M.sumcost (M.usage box (M.fullDemand box)))
-    , MT.toInteger (M.sumcost (M.usage box (BoxD M.Skip))))
+    , M.toInteger (M.sumcost (M.usage box (M.fullDemand box)))
+    , M.toInteger (M.sumcost (M.usage box (BoxD M.Skip))))
 
 ancestorBox :: Sample -> M.MemoristM BoxT
 ancestorBox s = do

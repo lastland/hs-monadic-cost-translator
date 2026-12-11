@@ -1,3 +1,3 @@
 module ReasoningBridge (module Reasoning) where
 
-import Memorist.Base.Core as Reasoning (Annotated, value)
+import Memorist.Memorist as Reasoning (Annotated, value)

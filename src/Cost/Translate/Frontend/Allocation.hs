@@ -179,8 +179,6 @@ fixedReservedNames =
         , "L"
         , "Source"
         , "ML"
-        , "MI"
-        , "MN"
         , "Reflection"
         , "TypeLits"
         , "NE"

@@ -1,7 +1,6 @@
 module GenName (attempt) where
 
-import qualified Memorist.Base.ANT as Runtime
-import qualified Memorist.Base.Thunk as Thunk
+import qualified Memorist.Memorist as Runtime
 
-attempt :: Runtime.MemoristM Thunk.ThName
+attempt :: Runtime.MemoristM Runtime.ThName
 attempt = Runtime.genName
