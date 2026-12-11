@@ -3,20 +3,19 @@ module GrammarPropertyRunner (runProperties, runRejectionMatrix) where
 import Control.Exception (IOException, catch, displayException, throwIO, try)
 import Control.Monad (forM, forM_, unless, when)
 import Cost.Translate (translateFile)
-import Data.Char (isDigit)
 import Data.IORef (newIORef, atomicModifyIORef', readIORef, writeIORef)
-import Data.List (isInfixOf, stripPrefix)
+import Data.List (isInfixOf)
 import GeneratedModules (writeModule)
 import GrammarPropertyCaller (caller)
 import GrammarPropertyScalars (scalarSource)
 import GrammarPropertySyntax
 import ReferenceFailure
-    ( FatalSetupFailure, ExternalDiagnostic(..), checkProcessCrash, externalFailure, fatalSetupFailure )
+    ( FatalSetupFailure, ExternalDiagnostic(..), bounded, checkProcessCrash
+    , externalFailure, sourceDiagnostic )
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>), takeFileName)
 import System.Process (readProcessWithExitCode)
-import System.Timeout (timeout)
 import Test.QuickCheck hiding (label)
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
@@ -73,7 +72,7 @@ runRejectionMatrix root diagnostic seed = do
                         "\n" ++ displayException err ++ "\n" ++ program False spec ++
                         "\nALPHA SOURCE:\n" ++ program True spec)
                     pure False
-    unless (and results) (fail "Option 4A rejection matrix failed; see retained cases")
+    unless (and results) (fail "local value binding rejection matrix failed; see retained cases")
 
 checkSpec :: FilePath -> Policy -> Spec -> IO ()
 checkSpec dir policy spec = do
@@ -145,20 +144,6 @@ program alpha spec = source alpha spec ++ case localValue spec of
     Nothing -> scalarSource alpha spec
     Just _ -> ""
 
-sourceDiagnostic :: FilePath -> String -> String -> Bool
-sourceDiagnostic file expected diagnostic = any located (lines diagnostic)
-  where
-    located line = case stripPrefix ("unsupported source: " ++ file ++ ":") line of
-        Just location -> case span isDigit location of
-            (row, ':':column) | not (null row) -> case span isDigit column of
-                (first, suffix) | not (null first) -> case suffix of
-                    '-':range -> case span isDigit range of
-                        (lastColumn, message) -> not (null lastColumn) && message == ": " ++ expected
-                    message -> message == ": " ++ expected
-                _ -> False
-            _ -> False
-        Nothing -> False
-
 compilerArgs :: FilePath -> [String]
 compilerArgs dir = ["-v0", "-fforce-recomp", "-hide-all-packages", "-package", "base",
     "-i", "-i" ++ dir, "-outputdir", dir]
@@ -171,6 +156,3 @@ run dir label args = do
     checkProcessCrash status (out ++ err)
     unless (status == ExitSuccess) $
         externalFailure CompilationDiagnostic (label ++ " in " ++ dir ++ ": " ++ show status) (out ++ err)
-
-bounded :: String -> IO a -> IO a
-bounded label action = timeout (120 * 1000000) action >>= maybe (fatalSetupFailure (label ++ " timed out")) pure

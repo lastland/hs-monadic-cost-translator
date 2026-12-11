@@ -92,15 +92,15 @@ renderChecked ::
     (Either Diagnostic String, String)
 renderChecked exports file target flags summary checked core evidence =
     case tm_renamed_source checked of
-        Just (group, _, _, _, _)
-            | Left diagnostic <- checkLocalValueBindings inferred group ->
-                (Left (UnsupportedSource diagnostic), "")
         Just (group, imports, _, _, _) ->
             let info = tm_checked_module_info checked
                 datatypes = [t | ATyCon t <- modInfoTyThings info]
                 emit source =
                     emitModule
-                        (needsChar datatypes (sourceTypes checked source))
+                        ( needsChar
+                            datatypes
+                            (sourceTypes inferred checked source)
+                        )
                         exports
                         target
                         (moduleNameString (moduleName (ms_mod summary)))
@@ -115,6 +115,7 @@ renderChecked exports file target flags summary checked core evidence =
                     checkSourceExtensions file summary
                     mapM_ checkImport imports
                     mapM_ checkDeclaration sourceDeclarations
+                    checkLocalValueBindings inferred group
                     checkFailureApplications group
                     checkConversionExports
                         (modInfoExports info)
@@ -157,9 +158,10 @@ bindingTypes checked =
             , isId i
             ]
 
-sourceTypes :: TypecheckedModule -> HsGroup GhcRn -> [Type]
-sourceTypes checked group =
-    Map.elems (Map.restrictKeys (bindingTypes checked) names)
+sourceTypes ::
+    Map.Map Name Type -> TypecheckedModule -> HsGroup GhcRn -> [Type]
+sourceTypes inferred checked group =
+    Map.elems (Map.restrictKeys inferred names)
         ++ [ hsExprType (unLoc expression)
            | expression <-
                 collect (tm_typechecked_source checked) :: [LHsExpr GhcTc]

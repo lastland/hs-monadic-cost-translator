@@ -3,14 +3,15 @@
 module ReferenceFailure
     ( FatalSetupFailure(..), fatalSetupFailure
     , ExternalDiagnostic(..), externalFailure
-    , checkProcessCrash
+    , bounded, checkProcessCrash, sourceDiagnostic
     ) where
 
 import Control.Exception (Exception, throwIO)
-import Data.Char (isSpace)
-import Data.List (isInfixOf, isPrefixOf)
+import Data.Char (isDigit, isSpace)
+import Data.List (isInfixOf, isPrefixOf, stripPrefix)
 import GHC.Settings.Config (cProjectVersion)
 import System.Exit (ExitCode(..))
+import System.Timeout (timeout)
 
 newtype FatalSetupFailure = FatalSetupFailure String
 
@@ -21,6 +22,11 @@ instance Exception FatalSetupFailure
 
 fatalSetupFailure :: String -> IO a
 fatalSetupFailure = throwIO . FatalSetupFailure
+
+bounded :: String -> IO a -> IO a
+bounded label action = do
+    result <- timeout (120 * 1000000) action
+    maybe (fatalSetupFailure (label ++ " timed out")) pure result
 
 checkProcessCrash :: ExitCode -> String -> IO ()
 checkProcessCrash (ExitFailure code) output
@@ -41,6 +47,20 @@ externalFailure origin context diagnostic =
     if isSetup origin diagnostic then fatalSetupFailure message else fail message
   where
     message = context ++ "\n" ++ diagnostic
+
+sourceDiagnostic :: FilePath -> String -> String -> Bool
+sourceDiagnostic file expected diagnostic = any located (lines diagnostic)
+  where
+    located line = case stripPrefix ("unsupported source: " ++ file ++ ":") line of
+        Just location -> case span isDigit location of
+            (row, ':':column) | not (null row) -> case span isDigit column of
+                (first, suffix) | not (null first) -> case suffix of
+                    '-':range -> case span isDigit range of
+                        (lastColumn, message) -> not (null lastColumn) && message == ": " ++ expected
+                    message -> message == ": " ++ expected
+                _ -> False
+            _ -> False
+        Nothing -> False
 
 isSetup :: ExternalDiagnostic -> String -> Bool
 isSetup TranslationDiagnostic diagnostic =

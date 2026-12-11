@@ -27,8 +27,8 @@ data LocalValue
     | ClosedNumericValue | ClosedEqualityValue
     deriving (Eq, Show, Read, Enum, Bounded)
 
--- Option 4A: generalized zero-arity locals are diagnostic inputs, never accepted
--- grammar. Named functions and locals referring to outer type variables remain.
+-- Monomorphic local sharing keeps generalized local value bindings as diagnostic
+-- inputs. Named functions and locals referring to outer type variables remain.
 data Policy = CoreOnly | RejectValues [LocalValue] String
     deriving (Eq, Show)
 

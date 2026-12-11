@@ -3,18 +3,17 @@ module LocalValueChecks (checkLocalValues) where
 import Control.Exception (evaluate)
 import Control.Monad (forM, forM_, unless, when)
 import Cost.Translate (translateFile)
-import Data.Char (isAlphaNum, isDigit)
-import Data.List (intercalate, isInfixOf, stripPrefix)
+import Data.Char (isAlphaNum)
+import Data.List (intercalate, isInfixOf)
 import GeneratedModules (writeModule)
 import Paths_cost_translate (getDataFileName)
 import ReferenceFailure
-    ( ExternalDiagnostic(..), checkProcessCrash, externalFailure, fatalSetupFailure )
+    ( ExternalDiagnostic(..), bounded, checkProcessCrash, externalFailure, sourceDiagnostic )
 import System.Directory (createDirectoryIfMissing, doesFileExist, getTemporaryDirectory)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>), (<.>), takeDirectory, takeFileName)
 import System.IO.Temp (createTempDirectory)
 import System.Process (readProcessWithExitCode)
-import System.Timeout (timeout)
 
 checkLocalValues :: IO ()
 checkLocalValues = do
@@ -60,6 +59,7 @@ data Rejection = Rejection
     { rejectionName :: String
     , rejectionSource :: String -> String
     , rejectionMessage :: String
+    , rejectionLogs :: [String]
     }
 
 localValueDiagnostic :: String
@@ -102,9 +102,11 @@ rejections :: [Rejection]
 rejections =
     [ Rejection (categoryName form ++ "-" ++ show place ++ "-arity" ++ show arity)
         (matrixSource form place arity) localValueDiagnostic
+        [".work arity 1", ".entry arity " ++ show arity, "local.shared arity 0",
+         ".work: supplied 1 / arity 1; saturated call"]
     | form <- categories, place <- [minBound .. maxBound]
     , let arity = fromEnum place `mod` 4
-    ] ++ inferredRejections ++ lambdaRejections
+    ] ++ inferredRejections ++ lambdaRejections ++ declarationRejections
 
 matrixSource :: Category -> Placement -> Int -> String -> String
 matrixSource form place arity name = unlines $
@@ -155,7 +157,7 @@ inferredRejections =
   where
     specimen label pragmas body = Rejection label
         (\name -> unlines (pragmas ++ ["module " ++ name ++ " where"] ++ body))
-        localValueDiagnostic
+        localValueDiagnostic [".entry arity 1"]
 
 lambdaRejections :: [Rejection]
 lambdaRejections =
@@ -168,6 +170,29 @@ lambdaRejections =
     specimen label body = Rejection label
         (\name -> unlines ["module " ++ name ++ " where", "entry :: Int -> Int", body])
         lambdaDiagnostic
+        [".entry arity 1", "computed/composed application: validate remaining arity"]
+
+declarationRejections :: [Rejection]
+declarationRejections =
+    [ specimen "default-before-polymorphic-local" "unsupported declaration"
+        "default (Double)"
+        "entry n = let shared = [] in work n"
+    , specimen "deriving-before-constrained-local" "source deriving clauses are unsupported"
+        "data Payload = Payload Float deriving Eq"
+        "entry n = work n where { shared :: Fractional Float => Float; shared = 1 / 2 }"
+    , specimen "polymorphic-local-before-newtype" localValueDiagnostic
+        "newtype Wrapper = Wrapper Int"
+        "entry n = let shared = Nothing in work n"
+    ]
+  where
+    specimen label expected declaration definition = Rejection label
+        (\name -> unlines
+            ["{-# LANGUAGE FlexibleContexts #-}", "module " ++ name ++ " where",
+             declaration, "work :: Int -> Int", "work n = n + n + 1",
+             "entry :: Int -> Int", definition])
+        expected
+        [".work arity 1", ".entry arity 1", "local.shared arity 0",
+         ".work: supplied 1 / arity 1; saturated call"]
 
 checkRejected :: Rejection -> FilePath -> IO ()
 checkRejected specimen source = do
@@ -192,32 +217,19 @@ checkRejected specimen source = do
         case result of
             Left diagnostic
                 | sourceDiagnostic source (rejectionMessage specimen) diagnostic
+                , sourceDiagnostic source (rejectionMessage specimen) logText
+                , all (`isInfixOf` logText)
+                    ("GHC parsed, renamed and typechecked source; lazy A-normalization before optimization"
+                     : rejectionLogs specimen)
                 , not (any (`isInfixOf` (diagnostic ++ logText))
                     ["generated-code type error", "Failed candidate:", "setup error:"])
                 , intact -> pure ()
                 | otherwise -> externalFailure TranslationDiagnostic
-                    (rejectionName specimen ++ ": wrong diagnostic/publication in " ++ sandbox)
-                    diagnostic
+                    (rejectionName specimen ++ ": wrong diagnostic/log/publication in " ++ sandbox)
+                    (diagnostic ++ "\nTranslation log:\n" ++ logText)
             Right () -> fail (rejectionName specimen ++
                 ": expected source-located rejection, but translateFile succeeded; artifacts: " ++ sandbox)
     putStrLn ("PASS: local-values / rejection / " ++ rejectionName specimen)
-
-sourceDiagnostic :: FilePath -> String -> String -> Bool
-sourceDiagnostic file expected diagnostic = any matches (lines diagnostic)
-  where
-    matches line = any (located line) [file, takeFileName file]
-    located line name = case stripPrefix ("unsupported source: " ++ name ++ ":") line of
-        Just suffix -> case break (== ':') suffix of
-            (row, ':' : rest) | digits row -> case break (== ':') rest of
-                (columns, ':' : ' ' : message) -> columnRange columns && message == expected
-                _ -> False
-            _ -> False
-        Nothing -> False
-    digits text = not (null text) && all isDigit text
-    columnRange text = case break (== '-') text of
-        (first, []) -> digits first
-        (first, '-' : lastColumn) -> digits first && digits lastColumn
-        _ -> False
 
 checkPositive :: FilePath -> IO ()
 checkPositive root = do
@@ -277,11 +289,6 @@ runProcess category directory label executable arguments = do
     unless (status == ExitSuccess) $
         externalFailure category (label ++ " in " ++ directory) detail
     pure out
-
-bounded :: String -> IO a -> IO a
-bounded label action = do
-    result <- timeout (120 * 1000000) action
-    maybe (fatalSetupFailure (label ++ " timed out")) pure result
 
 readContents :: FilePath -> IO String
 readContents path = do

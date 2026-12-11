@@ -3,7 +3,6 @@ module Cost.Translate.Frontend.Emit (emitBind) where
 import Control.Monad (unless, void)
 import Cost.Translate.Builtins (ValueBuiltin (ErrorValue), builtinValue)
 import Cost.Translate.Callable (spine)
-import Cost.Translate.Frontend.Allocation (freshPrimed)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Conditions
 import Cost.Translate.Frontend.Expression.Constructors
@@ -248,10 +247,12 @@ emitNamedFailure ::
     [LHsExpr GhcRn] ->
     Either String O.Expr
 emitNamedFailure kind env located name arguments = case resolve env name of
-    Just (LiteralFailure message) -> Right (O.ret (failureExpr message))
+    Just (LiteralFailure message) ->
+        O.ret (failureExpr message) <$ mapM_ (emitExpr env) arguments
     _
         | builtinValue name == Just ErrorValue -> do
             message <- literalErrorMessage (getLocA located) arguments
+            mapM_ (emitExpr env) (drop 1 arguments)
             pure (O.ret (failureExpr message))
     _ -> unsupportedCall kind located name
 
@@ -266,13 +267,8 @@ withMatchThunk ::
     Either String O.Expr
 withMatchThunk env name located finish = do
     (statements, reference) <- emitThunk env name located
-    if signed located
-        then do
-            body <- finish (O.v name)
-            let occupied = occupiedNames env <> usedNames body
-                action = freshPrimed occupied (name ++ "Action")
-                binding = O.val action [] (O.doE statements (O.ret reference))
-            pure (O.letE [binding] (O.doE [O.bind name (O.v action)] body))
+    if null statements && signed located
+        then O.letE [O.val name [] reference] <$> finish (O.v name)
         else O.doE statements <$> finish reference
     where
         signed expression = case unLoc expression of

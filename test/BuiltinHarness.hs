@@ -13,13 +13,12 @@ import GHC.Driver.Backend (noBackend)
 import GHC.Paths (libdir)
 import GHC.Types.Name (getOccString)
 import ReferenceFailure
-    ( ExternalDiagnostic(..), checkProcessCrash, externalFailure, fatalSetupFailure )
+    ( ExternalDiagnostic(..), bounded, checkProcessCrash, externalFailure )
 import System.Directory (createDirectoryIfMissing, getTemporaryDirectory)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>), takeBaseName, takeFileName)
 import System.IO.Temp (createTempDirectory)
 import System.Process (readProcessWithExitCode)
-import System.Timeout (timeout)
 
 checks :: String -> [(String, IO ())] -> IO ()
 checks group actions = do
@@ -76,11 +75,6 @@ observe root contents = do
         checkProcessCrash status (out ++ err)
         unless (status == ExitSuccess) $
             externalFailure ComparisonDiagnostic "builtin observer failed" (out ++ err)
-
-bounded :: String -> IO a -> IO a
-bounded label action = do
-    result <- timeout (120 * 1000000) action
-    maybe (fatalSetupFailure (label ++ " timed out")) pure result
 
 surface :: FilePath -> FilePath -> IO ([String], [String])
 surface root file = H.runGhc (Just libdir) $ do

@@ -1,17 +1,18 @@
 -- | Preserve translation behavior when both public-seam filenames vary.
 module ModuleNameChecks (checkModuleNames) where
 
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, unless, void)
 import Cost.Translate (translateFile)
 import Data.Char (isAlphaNum)
 import GeneratedConstruction (checkGeneratedConstructionWithOrigin)
 import GeneratedFunctions (checkTopLevelFunctions)
+import GeneratedModules (writeModule)
 import Paths_cost_translate (getDataFileName)
 import ReferenceFailure (ExternalDiagnostic(..), checkProcessCrash, externalFailure)
 import ReferenceRunner (ReferenceEnvironment, buildObserver, comparer, retainReferenceFailure)
 import System.Directory (createDirectoryIfMissing, getTemporaryDirectory)
 import System.Exit (ExitCode(..))
-import System.FilePath ((</>), takeFileName)
+import System.FilePath ((</>), takeBaseName, takeDirectory, takeFileName)
 import System.IO.Temp (createTempDirectory)
 import System.Process (readProcessWithExitCode)
 
@@ -55,7 +56,8 @@ copyRenamedModules :: String -> String -> FilePath -> FilePath -> IO ()
 copyRenamedModules sourceModule outputModule fixture destination = do
     source <- getDataFileName ("test" </> "cases" </> fixture)
     contents <- readFile source
-    writeFile destination (unlines (map rename (lines contents)))
+    void (writeModule (takeDirectory destination) (takeBaseName destination)
+        (unlines (map rename (lines contents))))
   where
     rename line = case words line of
         "module":name:rest -> unwords ("module":moduleName name:rest)

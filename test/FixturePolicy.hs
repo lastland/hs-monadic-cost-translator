@@ -64,6 +64,7 @@ checkFixturePolicy = do
         [["Example.hs:", "fixture policy", "cannot parse"]]
     checkGeneratedWrites flags
     forM_ ["test/Main.hs", "test/HygieneChecks.hs", "test/GeneratedModules.hs",
+           "test/ModuleNameChecks.hs",
            "test/BuiltinChecks.hs", "test/BuiltinHarness.hs", "test/BuiltinCharChecks.hs",
            "test/FailureChecks.hs", "test/LocalValueChecks.hs",
            "test/local-value-controls/Source.hs", "test/local-value-controls/Client.hs",
