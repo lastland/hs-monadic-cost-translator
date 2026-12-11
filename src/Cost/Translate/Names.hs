@@ -50,7 +50,7 @@ reservedNames =
     O.declaredNames
         ( scalarSupport
             ++ foldableSupport
-            ++ generationSupport
+            ++ generationSupport True
             ++ charSupport
             ++ builtinDemandSupport
             ++ kindDeclarations []

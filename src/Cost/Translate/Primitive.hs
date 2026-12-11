@@ -8,39 +8,17 @@ module Cost.Translate.Primitive
     , primitiveBody
     ) where
 
+import Cost.Translate.Builtins (Primitive (..), ValueBuiltin (..), builtinValue)
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Output qualified as O
 import GHC
-import GHC.Builtin.Names qualified as Builtin
-import GHC.Types.Name (getOccString, nameModule_maybe)
 
-data Primitive = StrictOperator String | Conjunction | Disjunction
 data Destination = Returning | Branching O.Expr O.Expr
 
 primitive :: Name -> Maybe Primitive
-primitive name
-    | from classes "&&" = Just Conjunction
-    | from classes "||" = Just Disjunction
-    | from modules occurrence = Just (StrictOperator operator)
-    | otherwise = Nothing
-    where
-        occurrence = getOccString name
-        from origins symbol =
-            occurrence == symbol && maybe False (`elem` origins) origin
-        origin = nameModule_maybe name
-        classes =
-            [ Builtin.gHC_CLASSES
-            , Builtin.mkGhcInternalModule_ (mkModuleName "GHC.Internal.Classes")
-            ]
-        named = ["div", "mod", "quot", "rem"]
-        operator
-            | occurrence `elem` named = "Prelude." ++ occurrence
-            | otherwise = occurrence
-        modules
-            | occurrence `elem` ["+", "-", "*"] = [Builtin.gHC_INTERNAL_NUM]
-            | occurrence `elem` ["==", "/=", "<", ">", "<=", ">="] = classes
-            | occurrence `elem` ("/" : named) = [Builtin.gHC_INTERNAL_REAL]
-            | otherwise = []
+primitive name = case builtinValue name of
+    Just (BinaryPrimitive operation) -> Just operation
+    _ -> Nothing
 
 primitiveAdapter :: Name -> Maybe O.Expr
 primitiveAdapter name = do

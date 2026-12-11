@@ -53,6 +53,15 @@ QC.quickCheck $ \(x :: Int) -> M.fromPure1 doubleM x `M.exactly` \_ _ -> (1 :: I
   `Demand`, `LBoundDemand`, `DemandArb`, `ReprDemand`, and `ReprDemandArb` instances. Generated
   `gen<Type>Demand` and `shrink<Type>Demand` helpers bound demand depth by an integer budget so
   random demand generation terminates even on infinite structures.
+- **Selected support**: Generated modules include Scalar, Foldable, and datatype-demand
+  support only when their declarations need it. Runtime `Char` instances are emitted when
+  local datatype fields or retained source uses require a Char representation; scalar Char
+  comparisons and Char-valued type indices alone do not request those instances.
+  A Char-free polymorphic module can accept caller-built Char thunks, but converting a
+  later client-only `Box Char` needs an explicit runtime Char instance provider. Outputs
+  from distinct sources without Char representation dependencies can be imported together
+  with such a provider.
+  Two outputs that each require Char still define conflicting runtime orphan instances.
 - **Sharing boundary**: Local `let`/`where` bindings, arguments, and constructor fields share
   thunks across uses. Top-level zero-argument values (`seedM :: M.MemoristM Int`) remain uncached
   `MemoristM` actions so top-level functions stay directly callable without an environment
@@ -95,7 +104,8 @@ QC.quickCheck $ \(x :: Int) -> M.fromPure1 doubleM x `M.exactly` \_ _ -> (1 :: I
   translator pipeline in `src/Cost/Translate/`:
   - `Frontend.hs`, `Frontend/` — GHC API session (`noBackend`), semantic gates, name resolution,
     and expression/pattern lowering from renamed syntax.
-  - `Datatypes.hs`, `Datatypes/`, `Kinds/` — `*T`/`*D` types, conversions, higher-kinded lifting,
+  - `Builtins.hs` — Compiler-identity registry for supported types, classes, and values.
+  - `Datatypes/`, `Kinds/` — `*T`/`*D` types, conversions, higher-kinded lifting,
     and budget-bounded demand generators.
   - `Sharing/`, `Specialize/` — Thunk allocation, polymorphic and dictionary-sensitive local
     sharing, and specialization.

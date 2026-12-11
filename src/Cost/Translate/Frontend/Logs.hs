@@ -35,7 +35,7 @@ logExpression env expr = case unLoc expr of
     HsApp {} -> logApplication env expr
     OpApp _ _ op _
         | HsVar _ name <- unLoc op
-        , builtin (unLoc name) "GHC.Internal.Base" "." ->
+        , isComposition (unLoc name) ->
             [ location
                 ++ identity (unLoc name)
                 ++ ": composition adapter (zero ticks)"

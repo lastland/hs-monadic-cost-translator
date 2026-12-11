@@ -1,6 +1,7 @@
 module Cost.Translate.Frontend.Emit (emitBind, renderPayload) where
 
 import Control.Monad (unless, void)
+import Cost.Translate.Builtins (ValueBuiltin (ErrorValue), builtinValue)
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Conditions
@@ -298,7 +299,7 @@ renderPayload = emitPayload emitThunk emitExpr
 emitApplication :: LHsExpr GhcRn -> Either String O.Expr
 emitApplication located = case unLoc fun of
     HsVar _ name
-        | builtin (unLoc name) "GHC.Internal.Err" "error"
+        | builtinValue (unLoc name) == Just ErrorValue
         , [L _ (HsLit _ (HsString _ text))] <- args ->
             Right (O.ret (failureExpr (unpackFS text)))
     HsVar _ name -> unsupportedCall "call" located (unLoc name)

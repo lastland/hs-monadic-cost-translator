@@ -55,10 +55,10 @@ With `MemoristANT` built, start GHCi from the repository root:
 stack exec -- ghci -ignore-dot-ghci -package MemoristANT -package QuickCheck -i -iexamples examples/ListsM.hs
 ```
 
-Pass `-i -iexamples` so GHCi resolves `Source` imports. Load one `*M.hs` module
-at a time with `:load` rather than `:add`, because each generated module defines
-orphan `Char` instances. Since `:load` clears `let` bindings, each snippet
-includes its own setup.
+Pass `-i -iexamples` so GHCi resolves `Source` imports. Outputs from distinct
+sources can coexist when they do not require runtime `Char` instances. Two
+outputs that both provide those instances still conflict. The snippets use
+`:load`, which clears `let` bindings, so each includes its own setup.
 
 ### QuickChecking translated paper examples (`ListsM.hs`)
 

@@ -46,7 +46,7 @@ conversation is not required.
    Retain the documented ADR 0003 higher-order `Prelude` library boundary
    (`head`, `tail`, `filter`, `map`, `zipWith` -> `Memorist.Example.List`;
    `Data.Foldable.{foldr, foldl, concatMap}` -> `FoldableT`; `[]`, `Maybe`,
-   boxed 2-tuples `(,)`, scalars, 17 binary scalar operators, unary `NegApp`,
+   boxed 2-tuples `(,)`, scalars, 16 binary scalar operators, unary `NegApp`,
    and `(.)`). Do **not** expand scope to general higher-order function
    translation or N-tuples (`n >= 3`) in this work. Apply Phase 2's cleanups
    around this boundary: remove dead `Resolve.hs` entries, match all built-ins

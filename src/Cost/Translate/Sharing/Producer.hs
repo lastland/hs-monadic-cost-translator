@@ -1,7 +1,7 @@
 module Cost.Translate.Sharing.Producer (planProducers, emitProducer) where
 
 import Control.Monad (guard)
-import Cost.Translate.Datatypes (renderType)
+import Cost.Translate.Datatypes.Types (renderType)
 import Cost.Translate.Frontend.Allocation (freshPrimed)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Thunks (tick)

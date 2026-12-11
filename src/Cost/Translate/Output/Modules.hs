@@ -21,7 +21,10 @@ importD name alias =
     noLocA
         ( (simpleImportDecl (mkModuleName name))
             { ideclQualified = maybe NotQualified (const QualifiedPre) alias
-            , ideclAs = fmap (noLocA . mkModuleName) alias
+            , ideclAs =
+                if alias == Just name
+                    then Nothing
+                    else fmap (noLocA . mkModuleName) alias
             }
         )
 

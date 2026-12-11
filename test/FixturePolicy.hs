@@ -63,7 +63,8 @@ checkFixturePolicy = do
     expectPolicy flags "test/cases/fixture-policy-parse-error/Example.hs"
         [["Example.hs:", "fixture policy", "cannot parse"]]
     checkGeneratedWrites flags
-    forM_ ["test/Main.hs", "test/HygieneChecks.hs", "test/GeneratedModules.hs"] $ \file -> do
+    forM_ ["test/Main.hs", "test/HygieneChecks.hs", "test/GeneratedModules.hs",
+           "test/BuiltinChecks.hs", "test/BuiltinHarness.hs", "test/BuiltinCharChecks.hs"] $ \file -> do
         problems <- checkFile flags file
         unless (null problems) (fail (unlines problems))
     putStrLn "PASS: fixture-policy / parsed runner writes, exact generated-module writer, static regressions, explicit AST-probe exemption"

@@ -6,8 +6,8 @@ module Cost.Translate.Frontend.Expression.Evidence
 import Control.Monad (guard)
 import Cost.Translate.Frontend.Syntax (collect)
 import Cost.Translate.Primitive (Primitive (..), primitive)
-import Cost.Translate.Sharing.Specialization (closedScalar)
 import Cost.Translate.Typed (SourceKey, sourceKey)
+import Cost.Translate.Validation (closedScalar)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import GHC hiding (exprType)

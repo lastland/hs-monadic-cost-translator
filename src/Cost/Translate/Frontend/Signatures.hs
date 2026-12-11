@@ -7,8 +7,8 @@ module Cost.Translate.Frontend.Signatures
     ) where
 
 import Control.Monad (unless)
-import Cost.Translate.Datatypes (renderType)
-import Cost.Translate.Frontend.Syntax (builtin)
+import Cost.Translate.Builtins (ClassBuiltin (..), builtinClass)
+import Cost.Translate.Datatypes.Types (renderType)
 import Cost.Translate.Kinds (renderBinder)
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Sharing (constrainedVariables, sharingType)
@@ -71,28 +71,15 @@ translatedSignatureAsUsing names reflected wrap datatypes count ty = do
 
 translatedConstraint :: Type -> Either String [O.Ty]
 translatedConstraint ty = case splitTyConApp_maybe ty of
-    Just (tc, [arg])
-        | builtin (getName tc) "GHC.Internal.Data.Foldable" "Foldable" ->
-            (\a -> [O.tc "FoldableT" [a]]) <$> renderType [] arg
     Just (tc, args)
-        | getOccString tc
-            `elem` [ "Num"
-                   , "Eq"
-                   , "Ord"
-                   , "Fractional"
-                   , "Floating"
-                   , "Integral"
-                   , "Real"
-                   , "RealFrac"
-                   , "RealFloat"
-                   , "Enum"
-                   , "Bounded"
-                   ] -> do
+        | Just entry <- builtinClass (getName tc) -> do
             rendered <- mapM (renderType []) args
-            let scalar = getOccString tc `elem` ["Eq", "Ord"]
             pure
-                ( O.tc (getOccString tc) rendered
-                    : [O.tc "Scalar" [a] | scalar, a <- rendered]
+                ( O.tc (builtinConstraint entry) rendered
+                    : [ O.tc "Scalar" [a]
+                      | builtinComparison entry
+                      , a <- rendered
+                      ]
                 )
     _ -> Left ("unsupported type constraint: " ++ showSDocUnsafe (ppr ty))
 

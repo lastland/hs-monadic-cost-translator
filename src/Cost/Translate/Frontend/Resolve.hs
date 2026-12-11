@@ -8,18 +8,16 @@ module Cost.Translate.Frontend.Resolve
     , booleanConstant
     ) where
 
+import Cost.Translate.Builtins (ValueBuiltin (..), builtinValue)
 import Cost.Translate.Callable (callArity)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.ConstructorSites (Lookup (..))
-import Cost.Translate.Frontend.Syntax (builtin)
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (primitiveAdapter)
 import Cost.Translate.Typed (sourceKey)
 import Data.List (find)
 import Data.Map.Strict qualified as Map
 import GHC
-import GHC.Builtin.Names (otherwiseIdName)
-import GHC.Builtin.Types (falseDataCon, trueDataCon)
 import GHC.Core.TyCo.Compare (eqType)
 
 resolve :: Env -> Name -> Maybe Binding
@@ -28,29 +26,11 @@ resolve env name = case lookupEnv name env of
     Nothing -> resolveBuiltin name
 
 resolveBuiltin :: Name -> Maybe Binding
-resolveBuiltin name
-    | builtin name "GHC.Internal.Maybe" "Just" =
-        Just (Constructor "M.JustT" 1 [])
-    | builtin name "GHC.Internal.Maybe" "Nothing" =
-        Just (Constructor "M.NothingT" 0 [])
-    | builtin name listModule "head" = Just (Function "ML.headM" 1)
-    | builtin name listModule "tail" = Just (Function "ML.tailM" 1)
-    | builtin name listModule "filter" = Just (Function "ML.filterM" 2)
-    | builtin name "GHC.Internal.Base" "map" = Just (Function "ML.mapMM" 2)
-    | builtin name "GHC.Internal.Base" "foldr" = Just (Function "ML.foldrM" 3)
-    | builtin name foldableModule "foldr" = Just (Function "foldrT" 3)
-    | builtin name foldableModule "foldl" = Just (Function "foldlT" 3)
-    | builtin name foldableModule "concatMap" =
-        Just (Function "concatMapT" 2)
-    | builtin name listModule "foldl" = Just (Function "ML.foldlM" 3)
-    | builtin name listModule "zipWith" = Just (Function "ML.zipWithM" 3)
-    | builtin name listModule "concatMap" =
-        Just (Function "ML.concatMapM" 2)
-    | Just adapter <- primitiveAdapter name = Just (Adapter adapter 2)
-    | otherwise = Nothing
-    where
-        listModule = "GHC.Internal.List"
-        foldableModule = "GHC.Internal.Data.Foldable"
+resolveBuiltin name = case builtinValue name of
+    Just (LibraryFunction target arity) -> Just (Function target arity)
+    Just (LibraryConstructor target arity) ->
+        Just (Constructor target arity [])
+    _ -> (`Adapter` 2) <$> primitiveAdapter name
 
 resolveAt :: Env -> LHsExpr GhcRn -> Name -> Maybe Binding
 resolveAt env expression name = case resolve env name of
@@ -85,16 +65,12 @@ constructorResolver env = Lookup named record adapter
 resolvedConstructor :: Env -> Name -> Maybe String
 resolvedConstructor env name
     | Just (Constructor con _ _) <- resolve env name = Just con
-    | builtin name typesModule ":" = Just "L.ConsT"
-    | builtin name typesModule "[]" = Just "L.NilT"
-    | name == getName trueDataCon = Just "True"
-    | name == getName falseDataCon = Just "False"
+    | Just ConsValue <- builtinValue name = Just "L.ConsT"
+    | Just NilValue <- builtinValue name = Just "L.NilT"
+    | Just (BooleanValue value) <- builtinValue name = Just (show value)
     | otherwise = Nothing
-    where
-        typesModule = "GHC.Types"
 
 booleanConstant :: Name -> Maybe Bool
-booleanConstant name
-    | name == otherwiseIdName || name == getName trueDataCon = Just True
-    | name == getName falseDataCon = Just False
-    | otherwise = Nothing
+booleanConstant name = case builtinValue name of
+    Just (BooleanValue value) -> Just value
+    _ -> Nothing

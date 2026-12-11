@@ -7,6 +7,7 @@ module Cost.Translate.Frontend.Expression.ConstructorSites
     ) where
 
 import Control.Monad (guard)
+import Cost.Translate.Builtins (ValueBuiltin (ConsValue), builtinValue)
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Frontend.Syntax
 import Data.Maybe (catMaybes, isNothing)
@@ -43,7 +44,7 @@ constructorSite lookupCon expr = case unLoc expr of
     HsApp {} -> uncurry named (spine expr)
     OpApp _ l op r
         | HsVar _ n <- unLoc op
-        , builtin (unLoc n) "GHC.Types" ":" ->
+        , builtinValue (unLoc n) == Just ConsValue ->
             fields "L.ConsT" [l, r]
         | otherwise -> named op [l, r]
     _ -> Nothing

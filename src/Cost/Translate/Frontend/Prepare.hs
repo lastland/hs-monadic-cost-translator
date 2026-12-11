@@ -1,8 +1,10 @@
 module Cost.Translate.Frontend.Prepare (generate) where
 
 import Control.Monad.IO.Class (liftIO)
+import Cost.Translate.Builtins (TypeBuiltin (..), builtinType)
 import Cost.Translate.Callable (expressions)
-import Cost.Translate.Datatypes (checkConversionExports)
+import Cost.Translate.Datatypes.Assembly (checkConversionExports)
+import Cost.Translate.Datatypes.CharSupport (needsChar)
 import Cost.Translate.Diagnostic (Diagnostic (..))
 import Cost.Translate.Frontend.Expression.Evidence
 import Cost.Translate.Frontend.Gates
@@ -19,9 +21,10 @@ import Data.Set qualified as Set
 import GHC
 import GHC.Core.Type (splitTyConApp_maybe)
 import GHC.Driver.Session (xopt)
+import GHC.Hs.Syn.Type (hsExprType)
 import GHC.LanguageExtensions.Type qualified as Extension
 import GHC.Paths (libdir)
-import GHC.Types.Name (getOccString, nameOccName)
+import GHC.Types.Name (nameOccName)
 import GHC.Types.Name.Occurrence (OccName)
 import GHC.Types.Var (isId, varName)
 import GHC.Unit.Module.ModGuts (mg_binds)
@@ -98,8 +101,9 @@ renderChecked exports file target flags summary checked core evidence strict =
         Just (group, imports, _, _, _) ->
             let info = tm_checked_module_info checked
                 datatypes = [t | ATyCon t <- modInfoTyThings info]
-                emit =
+                emit source =
                     emitModule
+                        (needsChar datatypes (sourceTypes checked source))
                         exports
                         strict
                         target
@@ -110,6 +114,7 @@ renderChecked exports file target flags summary checked core evidence strict =
                         (literalTypes checked)
                         evidence
                         (Typed.functionTypes checked)
+                        source
                 (original, logs) = emit group
                 result = checkedPrunedEmission strict group emit original
                 validation = do
@@ -156,6 +161,22 @@ bindingTypes checked =
             , isId i
             ]
 
+sourceTypes :: TypecheckedModule -> HsGroup GhcRn -> [Type]
+sourceTypes checked group =
+    Map.elems (Map.restrictKeys (bindingTypes checked) names)
+        ++ [ hsExprType (unLoc expression)
+           | expression <-
+                collect (tm_typechecked_source checked) :: [LHsExpr GhcTc]
+           , Typed.sourceKey (getLocA expression) `Set.member` sites
+           ]
+    where
+        names = Set.fromList (collect group)
+        sites =
+            Set.fromList
+                [ Typed.sourceKey (getLocA expression)
+                | expression <- collect group :: [LHsExpr GhcRn]
+                ]
+
 literalTypes :: TypecheckedModule -> Map.Map Typed.SourceKey String
 literalTypes checked =
     Map.mapMaybe unique $
@@ -165,8 +186,9 @@ literalTypes checked =
             | expression@(L _ (HsOverLit _ literal)) <-
                 collect (tm_typechecked_source checked) :: [LHsExpr GhcTc]
             , Just (tc, []) <- [splitTyConApp_maybe (overLitType literal)]
-            , let name = getOccString tc
-            , name `elem` ["Int", "Integer", "Float", "Double"]
+            , Just entry <- [builtinType tc]
+            , builtinNumeric entry
+            , let name = builtinSource entry
             ]
     where
         unique [name] = Just name

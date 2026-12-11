@@ -11,7 +11,7 @@ module Cost.Translate.Frontend.Polymorphic
 import Control.Applicative ((<|>))
 import Control.Monad (guard, zipWithM)
 import Cost.Translate.Callable (spine)
-import Cost.Translate.Datatypes (renderType)
+import Cost.Translate.Datatypes.Types (renderType)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Arguments (matchInlineableShortBind)
 import Cost.Translate.Frontend.Expression.Conditions (underCondition)

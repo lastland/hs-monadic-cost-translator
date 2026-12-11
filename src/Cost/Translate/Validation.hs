@@ -2,40 +2,36 @@ module Cost.Translate.Validation
     ( validateComparisons
     , scalarType
     , scalarSupport
+    , closedScalar
     ) where
 
 import Control.Monad (unless)
-import Cost.Translate.Output qualified as O
-import Data.List (isPrefixOf)
-import Data.Maybe (isJust)
-import GHC.Builtin.Types
-    ( boolTy
-    , charTy
-    , doubleTy
-    , floatTy
-    , intTy
-    , integerTy
-    , unitTy
+import Cost.Translate.Builtins
+    ( ClassBuiltin (..)
+    , TypeBuiltin (..)
+    , builtinClass
+    , scalarBuiltins
     )
+import Cost.Translate.Output qualified as O
+import Data.Maybe (isJust)
 import GHC.Core qualified as Core
 import GHC.Core.TyCo.Compare (eqType)
+import GHC.Core.TyCo.FVs (tyCoVarsOfType)
 import GHC.Core.TyCo.Rep (scaledThing)
 import GHC.Core.Type
     ( Type
     , getTyVar_maybe
+    , mkTyConTy
     , splitForAllTyVars
     , splitFunTys
     , splitTyConApp_maybe
     )
 import GHC.Core.Utils (exprType)
 import GHC.Types.Name
-    ( Name
-    , getName
-    , getOccString
-    , nameModule_maybe
+    ( getName
     , nameSrcSpan
     )
-import GHC.Unit.Module (moduleName, moduleNameString)
+import GHC.Types.Var.Set (isEmptyVarSet)
 import GHC.Utils.Outputable (ppr, showSDocUnsafe)
 
 validateComparisons :: Core.CoreProgram -> Either String ()
@@ -69,8 +65,8 @@ validateComparisons = mapM_ binding
                 _ -> pure ()
         check location ty = case splitTyConApp_maybe ty of
             Just (tc, [argument])
-                | getOccString tc `elem` ["Eq", "Ord"]
-                , ghcName (getName tc) ->
+                | Just entry <- builtinClass (getName tc)
+                , builtinComparison entry ->
                     unless
                         (scalarType argument)
                         ( Left
@@ -85,20 +81,14 @@ validateComparisons = mapM_ binding
 scalarType :: Type -> Bool
 scalarType ty =
     isJust (getTyVar_maybe ty)
-        || any
-            (eqType ty)
-            [intTy, integerTy, boolTy, floatTy, doubleTy, charTy, unitTy]
-
-ghcName :: Name -> Bool
-ghcName name =
-    maybe
-        False
-        (("GHC." `isPrefixOf`) . moduleNameString . moduleName)
-        (nameModule_maybe name)
+        || any (eqType ty . mkTyConTy . builtinIdentity) scalarBuiltins
 
 scalarSupport :: [O.Decl]
 scalarSupport =
     O.classD [] "Scalar" [O.b "a"] []
-        : [ O.instanceD (O.tc "Scalar" [O.t ty]) []
-          | ty <- ["Int", "Integer", "Bool", "Float", "Double", "Char", "()"]
+        : [ O.instanceD (O.tc "Scalar" [O.t (builtinSource ty)]) []
+          | ty <- scalarBuiltins
           ]
+
+closedScalar :: Type -> Bool
+closedScalar value = isEmptyVarSet (tyCoVarsOfType value) && scalarType value

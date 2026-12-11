@@ -4,15 +4,16 @@ module Cost.Translate.Sharing.Residual
     ) where
 
 import Control.Monad (guard)
+import Cost.Translate.Builtins
+    ( scalarClasses
+    , scalarWitnessClasses
+    , scopedGivenClasses
+    )
 import Cost.Translate.Kinds (visibleArguments)
 import Cost.Translate.Sharing.Native (nativeSharing)
 import Cost.Translate.Sharing.Schema (planNativeSchemas)
 import Cost.Translate.Sharing.Specialization
-    ( closedScalar
-    , constrainedVariables
-    , scalarClasses
-    , scalarWitnessClasses
-    , scopedGivenClasses
+    ( constrainedVariables
     , specializedSharing
     )
 import Cost.Translate.Typed
@@ -20,6 +21,7 @@ import Cost.Translate.Typed
     , nameableDeclaredGivens
     , nameableType
     )
+import Cost.Translate.Validation (closedScalar)
 import Data.Either (fromRight)
 import Data.List (nubBy)
 import Data.Map.Strict qualified as Map

@@ -7,7 +7,9 @@ module Cost.Translate.Frontend.ModulePlan
     ) where
 
 import Cost.Translate.Callable (expressions)
-import Cost.Translate.Datatypes (constructors, renderType, selectors)
+import Cost.Translate.Datatypes.Constructor (constructors)
+import Cost.Translate.Datatypes.Selectors (selectors)
+import Cost.Translate.Datatypes.Types (renderType)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Evidence (ExpressionEvidence (..))
 import Cost.Translate.Frontend.Gates (bindingError, locatedAt)

@@ -137,9 +137,7 @@ checkGeneratedWarnings root = do
         fail "generated output contains opaque local names"
     let banners = filter ("-- ==== " `isPrefixOf`) (lines generated)
         expectedBanners =
-            [ "-- ==== Common: sharing and scalar support ===="
-            , "-- ==== Common: foldable support ===="
-            , "-- ==== Common: datatype conversion and demand support ===="
+            [ "-- ==== Common: datatype conversion and demand support ===="
             , "-- ==== Module-specific: source datatypes and conversions from Example ===="
             , "-- ==== Module-specific: translated bindings from Example ===="
             ]

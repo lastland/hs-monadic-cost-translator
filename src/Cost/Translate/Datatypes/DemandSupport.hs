@@ -8,16 +8,18 @@ module Cost.Translate.Datatypes.DemandSupport
     , emptyShrink
     ) where
 
+import Cost.Translate.Builtins (TypeBuiltin (..), scalarBuiltins)
 import Cost.Translate.Output qualified as O
 
-generationSupport :: [O.Decl]
-generationSupport =
+generationSupport :: Bool -> [O.Decl]
+generationSupport char =
     demandClass
         : fieldSupport
         ++ [ O.instanceD
-                (generatedDemand (O.t ty))
+                (generatedDemand (O.t (builtinSource ty)))
                 [O.val generationName [O.p "_"] (O.v "pure")]
-           | ty <- ["Int", "Integer", "Bool", "Float", "Double", "Char", "()"]
+           | ty <- scalarBuiltins
+           , char || not (builtinChar ty)
            ]
 
 demandClass :: O.Decl

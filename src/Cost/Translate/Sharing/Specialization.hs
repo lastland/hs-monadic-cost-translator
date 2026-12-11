@@ -2,12 +2,17 @@ module Cost.Translate.Sharing.Specialization where
 
 import Control.Applicative ((<|>))
 import Control.Monad (guard, unless, zipWithM)
-import Cost.Translate.Datatypes (renderType)
+import Cost.Translate.Builtins
+    ( ClassBuiltin (..)
+    , TypeBuiltin (..)
+    , builtinClass
+    , builtinType
+    )
+import Cost.Translate.Datatypes.Types (renderType)
 import Cost.Translate.Kinds (renderKind)
-import Cost.Translate.Validation (scalarType)
+import Cost.Translate.Validation (closedScalar)
 import Data.List (nubBy)
 import GHC (TyCon, TyVar, Type)
-import GHC.Builtin.Names qualified as Builtin
 import GHC.Builtin.Types
     ( liftedTypeKind
     , listTyCon
@@ -29,7 +34,7 @@ import GHC.Core.Type
     )
 import GHC.Core.Unify (typesCantMatch)
 import GHC.Types.Basic (Boxity (..))
-import GHC.Types.Name (Name, getName)
+import GHC.Types.Name (getName)
 import GHC.Types.Var (tyVarKind)
 import GHC.Types.Var.Set (elemVarSet, isEmptyVarSet)
 
@@ -145,47 +150,26 @@ closedSharing datatypes matcher ty uses = do
 
 targetDictionary :: Type -> Bool
 targetDictionary predicate
-    | Just (constructor, [argument]) <- splitTyConApp_maybe predicate =
-        if getName constructor == Builtin.foldableClassName
+    | Just (constructor, [argument]) <- splitTyConApp_maybe predicate
+    , Just entry <- builtinClass (getName constructor) =
+        if builtinFoldable entry
             then foldableDictionary argument
-            else
-                getName constructor `elem` scalarClasses
-                    && closedScalar argument
+            else closedScalar argument
     | otherwise = False
 
 foldableDictionary :: Type -> Bool
 foldableDictionary argument = case splitTyConApp_maybe argument of
-    Just (constructor, []) -> constructor `elem` [listTyCon, maybeTyCon]
-    Just (constructor, [_]) -> constructor == tupleTyCon Boxed 2
+    Just (constructor, args)
+        | Just entry <- builtinType constructor ->
+            builtinArity entry > 0
+                && length args == builtinArity entry - 1
     _ -> False
-
-scalarClasses :: [Name]
-scalarClasses = scopedGivenClasses ++ scalarWitnessClasses
-
-scopedGivenClasses :: [Name]
-scopedGivenClasses =
-    [ Builtin.numClassName
-    , Builtin.fractionalClassName
-    , Builtin.floatingClassName
-    , Builtin.integralClassName
-    , Builtin.realClassName
-    , Builtin.realFracClassName
-    , Builtin.realFloatClassName
-    , Builtin.enumClassName
-    , Builtin.boundedClassName
-    ]
-
-scalarWitnessClasses :: [Name]
-scalarWitnessClasses = [Builtin.eqClassName, Builtin.ordClassName]
 
 pairwiseDisjoint :: [Type] -> Bool
 pairwiseDisjoint [] = True
 pairwiseDisjoint (value : rest) =
     all (\other -> typesCantMatch [(value, other)]) rest
         && pairwiseDisjoint rest
-
-closedScalar :: Type -> Bool
-closedScalar value = isEmptyVarSet (tyCoVarsOfType value) && scalarType value
 
 closedInstantiation ::
     (Type -> Maybe [(TyVar, Type)]) ->

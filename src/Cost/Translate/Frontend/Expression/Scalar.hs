@@ -6,21 +6,19 @@ module Cost.Translate.Frontend.Expression.Scalar
     ) where
 
 import Control.Monad (guard)
-import Cost.Translate.Datatypes (renderType)
+import Cost.Translate.Builtins (ValueBuiltin (..), builtinValue)
+import Cost.Translate.Datatypes.Types (renderType)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (Primitive, locatedPrimitive)
-import Cost.Translate.Sharing.Specialization (closedScalar)
 import Cost.Translate.Typed (hasFreshAnnotationVariables, sourceKey)
+import Cost.Translate.Validation (closedScalar)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
 import GHC
 import GHC.Builtin.Types
     ( boolTy
     , charTy
-    , falseDataCon
-    , trueDataCon
-    , unitDataCon
     , unitTy
     )
 import GHC.Core.TyCo.Compare (eqType)
@@ -65,13 +63,10 @@ scalarLiteral env expected located = case unLoc located of
         pure (O.ann (O.overLit (ol_val literal)) rendered)
     HsLit _ (HsChar _ c) | eqType expected charTy -> Just (O.char c)
     HsVar _ name
-        | unLoc name == getName trueDataCon
+        | Just (BooleanValue value) <- builtinValue (unLoc name)
         , eqType expected boolTy ->
-            Just (O.v "True")
-        | unLoc name == getName falseDataCon
-        , eqType expected boolTy ->
-            Just (O.v "False")
-        | unLoc name == getName unitDataCon
+            Just (O.v (show value))
+        | builtinValue (unLoc name) == Just UnitValue
         , eqType expected unitTy ->
             Just (O.tuple [])
     _ -> Nothing

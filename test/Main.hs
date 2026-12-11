@@ -1,6 +1,8 @@
 module Main (main) where
 
 import Control.Monad (forM_, unless, when)
+import BuiltinChecks (checkBuiltinSupport, checkBuiltinIdentities)
+import BuiltinCharChecks (checkBuiltinChar)
 import CapturedKeySharing (checkCapturedKeySharing)
 import ClosedLocalComparisonChecks (checkClosedLocalComparisons)
 import Cost.Translate (translateFile)
@@ -49,6 +51,9 @@ data Group
     | CapturedKeySharing
     | SourceScope
     | NameHygiene
+    | BuiltinSupport
+    | BuiltinIdentities
+    | BuiltinChar
 
 groupName :: Group -> String
 groupName (Semantic label _) = label
@@ -66,6 +71,9 @@ groupName ProducerSharing = "opaque-producer-sharing"
 groupName CapturedKeySharing = "captured-key-sharing"
 groupName SourceScope = "source-scope"
 groupName NameHygiene = "name-hygiene"
+groupName BuiltinSupport = "builtin-support"
+groupName BuiltinIdentities = "builtin-identities"
+groupName BuiltinChar = "builtin-char"
 
 main :: IO ()
 main = do
@@ -78,7 +86,7 @@ main = do
     arguments <- getArgs
     cases <- discoverReferenceCases
     let registry = map (uncurry Semantic) cases ++
-            [Diagnostics, WholeModuleFailure, GeneratedModuleNameDiagnostic, ModuleNames, TestSelection, FixturePolicy, ReferenceHarness, GeneratedFunctions, GeneratedConstruction, RuntimeAllocator, ProducerSharing, CapturedKeySharing, SourceScope, NameHygiene]
+            [Diagnostics, WholeModuleFailure, GeneratedModuleNameDiagnostic, ModuleNames, TestSelection, FixturePolicy, ReferenceHarness, GeneratedFunctions, GeneratedConstruction, RuntimeAllocator, ProducerSharing, CapturedKeySharing, SourceScope, NameHygiene, BuiltinSupport, BuiltinIdentities, BuiltinChar]
         inventory = referenceCases cases
         modes = [("--success", Success), ("--known-failures", KnownFailures), ("--all-references", AllReferences)]
         options = "--list-reference-cases" : map fst modes
@@ -156,6 +164,9 @@ runGroup environment ProducerSharing = requireEnvironment environment >>= checkP
 runGroup environment CapturedKeySharing = requireEnvironment environment >>= checkCapturedKeySharing
 runGroup environment SourceScope = requireEnvironment environment >>= checkSourceScopeLifecycle
 runGroup _ NameHygiene = checkNameHygiene
+runGroup _ BuiltinSupport = checkBuiltinSupport
+runGroup _ BuiltinIdentities = checkBuiltinIdentities
+runGroup _ BuiltinChar = checkBuiltinChar
 
 requireEnvironment :: Maybe ReferenceEnvironment -> IO ReferenceEnvironment
 requireEnvironment = maybe (fail "internal error: reference environment was not prepared") pure

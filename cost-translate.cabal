@@ -98,7 +98,7 @@ library translator-internal
         Cost.Translate.Frontend.Signatures
         Cost.Translate.Frontend.Strict
         Cost.Translate.Frontend.Syntax
-        Cost.Translate.Datatypes
+        Cost.Translate.Builtins
         Cost.Translate.Datatypes.Assembly
         Cost.Translate.Datatypes.BuiltinDemand
         Cost.Translate.Datatypes.CharSupport
@@ -189,6 +189,9 @@ test-suite cost-translate-test
                      GeneratedChecks
                      GeneratedModules
                      HygieneChecks
+                     BuiltinChecks
+                     BuiltinHarness
+                     BuiltinCharChecks
                      GeneratedConstruction
                      ConstructionAllocation
                      ConstructionArithmetic

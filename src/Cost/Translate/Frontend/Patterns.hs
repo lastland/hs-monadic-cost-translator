@@ -5,7 +5,7 @@ module Cost.Translate.Frontend.Patterns
     , totalPattern
     ) where
 
-import Cost.Translate.Datatypes (constructors)
+import Cost.Translate.Datatypes.Constructor (constructors)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Thunks (failureExpr)
 import Cost.Translate.Frontend.Expression.Values (knownValue)

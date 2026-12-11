@@ -9,10 +9,10 @@ module Cost.Translate.Callable
 import Control.Monad (replicateM, unless, zipWithM)
 import Control.Monad.Trans.Class (MonadTrans (lift))
 import Control.Monad.Trans.State.Strict (StateT, evalStateT, get, put)
+import Cost.Translate.Builtins (ValueBuiltin (Composition), builtinValue)
 import Cost.Translate.Output qualified as O
 import Data.Data (Data, cast, gmapQ)
 import GHC
-import GHC.Types.Name (getOccString, nameModule_maybe)
 import GHC.Utils.Outputable (ppr, showSDocUnsafe)
 
 type Resolver = Name -> Maybe (O.Expr, Int)
@@ -21,12 +21,7 @@ data Callable = Call O.Expr Int [O.Expr] | Compose Callable Callable
 type Build m = StateT Int m
 
 isComposition :: Name -> Bool
-isComposition n =
-    getOccString n == "."
-        && maybe
-            False
-            ((== "GHC.Internal.Base") . moduleNameString . moduleName)
-            (nameModule_maybe n)
+isComposition n = builtinValue n == Just Composition
 
 spine :: LHsExpr GhcRn -> (LHsExpr GhcRn, [LHsExpr GhcRn])
 spine expr = case unLoc expr of

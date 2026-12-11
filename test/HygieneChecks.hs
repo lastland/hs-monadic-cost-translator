@@ -211,7 +211,7 @@ supportInventory root = do
         ([ "{-# LANGUAGE ScopedTypeVariables #-}"
          , "module " ++ sourceModule ++ " where"
          , "data HygieneAnchor = HygieneAnchor Int"
-         ] ++ inventorySharing))
+         ] ++ inventoryConstraints ++ inventorySharing))
     translateFile source output >>= either fail pure
     exports <- exportsOf (Just output) [outputModule]
     let support = filter (not . anchor . Occ.occNameString) exports
@@ -220,6 +220,24 @@ supportInventory root = do
     writeFile (sandbox </> "support-names.log") (unlines (map Occ.occNameString support))
     putStrLn ("Support declarations observed: " ++ show (length support))
     pure support
+
+inventoryConstraints :: [String]
+inventoryConstraints =
+    [ "hygieneFold :: Foldable t => t Int -> t Int"
+    , "hygieneFold x = x"
+    , "hygienePlus :: Num a => a -> a -> a"
+    , "hygienePlus x y = x + y"
+    , "hygieneCompare :: Ord a => a -> a -> Bool"
+    , "hygieneCompare x y = x <= y"
+    , "hygieneRight :: Foldable t => t Int -> Int"
+    , "hygieneRight xs = foldr hygienePlus 0 xs"
+    , "hygieneLeft :: Foldable t => t Int -> Int"
+    , "hygieneLeft xs = foldl hygienePlus 0 xs"
+    , "hygieneSingle :: Int -> [Int]"
+    , "hygieneSingle x = [x]"
+    , "hygieneConcat :: Foldable t => t Int -> [Int]"
+    , "hygieneConcat xs = concatMap hygieneSingle xs"
+    ]
 
 inventorySharing :: [String]
 inventorySharing =

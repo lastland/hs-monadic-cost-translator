@@ -1,7 +1,6 @@
 module Cost.Translate.Frontend.Syntax
     ( collect
     , identity
-    , builtin
     , arity
     , firstPatterns
     , parameterBinders
@@ -49,14 +48,6 @@ identity n =
     maybe "local" (moduleNameString . moduleName) (nameModule_maybe n)
         ++ "."
         ++ getOccString n
-
-builtin :: Name -> String -> String -> Bool
-builtin name modName occurrence =
-    getOccString name == occurrence
-        && maybe
-            False
-            ((== modName) . moduleNameString . moduleName)
-            (nameModule_maybe name)
 
 arity :: MatchGroup GhcRn (LHsExpr GhcRn) -> Int
 arity matches = length (firstPatterns matches)

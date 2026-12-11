@@ -12,6 +12,7 @@ import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Control.Monad.Trans.Class (MonadTrans (lift))
 import Control.Monad.Trans.Identity (IdentityT (..))
+import Cost.Translate.Builtins (ValueBuiltin (UnitValue), builtinValue)
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Scalar
@@ -25,7 +26,7 @@ import Cost.Translate.Typed (hasFreshAnnotationVariables, sourceKey)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import GHC
-import GHC.Builtin.Types (boolTy, charTy, unitDataCon, unitTy)
+import GHC.Builtin.Types (boolTy, charTy, unitTy)
 import GHC.Core.TyCo.Compare (eqType)
 
 type Expression = LHsExpr GhcRn
@@ -249,7 +250,7 @@ typedValue env expression = case unLoc expression of
         (ty,) <$> valueAt env ty nested
     HsOverLit {} -> Map.lookup site (scalarEvidence env) >>= literal
     HsLit {} -> literal charTy
-    HsVar _ name | unLoc name == getName unitDataCon -> literal unitTy
+    HsVar _ name | builtinValue (unLoc name) == Just UnitValue -> literal unitTy
     HsVar {} -> knownValue env expression <|> literal boolTy
     _ -> do
         call <- scalarCall env expression

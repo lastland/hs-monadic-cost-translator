@@ -20,6 +20,7 @@ module Cost.Translate.Frontend.Expression.Thunks
 import Control.Monad (guard)
 import Control.Monad.Trans.Class (MonadTrans (lift))
 import Control.Monad.Trans.Identity (IdentityT (..))
+import Cost.Translate.Builtins (ValueBuiltin (..), builtinValue)
 import Cost.Translate.Frontend.Allocation (freshPrimed)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Gates (locatedAt)
@@ -39,7 +40,6 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import GHC
-import GHC.Builtin.Types (unitDataCon)
 import GHC.Types.Name (getOccString, nameModule_maybe)
 import GHC.Types.Name.Occurrence (isTvOcc, occNameString)
 import GHC.Types.Name.Reader (rdrNameOcc)
@@ -67,13 +67,17 @@ emitVariable env located name =
         Just (Constructor con 0 _) -> Right (O.ret (O.v con))
         Just Constructor {} -> unsupportedExpression located
         Just SpecializedThunks {} -> unsupportedExpression located
-        Nothing | name == getName unitDataCon -> Right (O.ret (O.tuple []))
+        Nothing
+            | builtinValue name == Just UnitValue ->
+                Right (O.ret (O.tuple []))
         Nothing
             | Just value <- booleanConstant name ->
                 Right (O.ret (O.v (show value)))
-        Nothing | sourceType "[]" -> Right (O.ret (O.v "L.NilT"))
         Nothing
-            | builtin name "GHC.Internal.Err" "undefined" ->
+            | builtinValue name == Just NilValue ->
+                Right (O.ret (O.v "L.NilT"))
+        Nothing
+            | builtinValue name == Just UndefinedValue ->
                 Right (O.ret (failureExpr "source undefined"))
         Nothing ->
             locatedAt (getLocA located) $
@@ -85,7 +89,6 @@ emitVariable env located name =
                     )
     where
         annotate = annotateExpression env "M.MemoristM" False located
-        sourceType = builtin name "GHC.Types"
 
 annotateExpression :: Env -> String -> Bool -> LHsExpr GhcRn -> O.Expr -> O.Expr
 annotateExpression env wrapper allowFree located code =

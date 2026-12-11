@@ -1,6 +1,6 @@
 module Cost.Translate.Sharing.Native where
 
-import Cost.Translate.Datatypes (renderType)
+import Cost.Translate.Datatypes.Types (renderType)
 import Cost.Translate.Kinds (renderBinder)
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Sharing.Schema

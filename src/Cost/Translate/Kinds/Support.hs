@@ -1,5 +1,6 @@
 module Cost.Translate.Kinds.Support (kindDeclarations) where
 
+import Cost.Translate.Builtins (TypeBuiltin (..), containerBuiltins)
 import Cost.Translate.Kinds.Lifting (lifting)
 import Cost.Translate.Kinds.Mapping (mapping)
 import Cost.Translate.Kinds.Requirements
@@ -28,14 +29,21 @@ kindDeclarations cases =
     where
         typ = O.t "Type"
         repBuiltins =
-            [ (O.arrow typ typ, "[]", "L.ListT")
-            , (O.arrow typ typ, "Maybe", "M.MaybeT")
-            , (O.arrows [typ, typ] typ, "(,)", "M.PairT")
+            [ (kind, source, target)
+            | (kind, source, target, _) <- builtins
             ]
         demBuiltins =
-            [ (O.arrow typ typ, "L.ListT", "L.ListD")
-            , (O.arrow typ typ, "M.MaybeT", "M.MaybeD")
-            , (O.arrows [typ, typ] typ, "M.PairT", "M.PairD")
+            [ (kind, target, demand)
+            | (kind, _, target, demand) <- builtins
+            ]
+        builtins =
+            [ ( O.arrows (replicate (builtinArity entry) typ) typ
+              , builtinSource entry
+              , target
+              , demand
+              )
+            | entry <- containerBuiltins
+            , Just (target, demand) <- [builtinRepresentation entry]
             ]
 
 constraintSupport :: [O.Decl]

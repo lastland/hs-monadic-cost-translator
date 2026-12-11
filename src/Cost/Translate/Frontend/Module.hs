@@ -1,6 +1,6 @@
 module Cost.Translate.Frontend.Module (emitModule) where
 
-import Cost.Translate.Datatypes (emitDatatypeSections)
+import Cost.Translate.Datatypes.Assembly (emitDatatypeSections)
 import Cost.Translate.Frontend.Emit (emitBind, renderPayload)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Evidence (ExpressionEvidence (..))
@@ -23,6 +23,7 @@ import GHC.LanguageExtensions.Type qualified as Extension
 import GHC.Types.Name.Occurrence (OccName, isDataOcc, isTcOcc)
 
 emitModule ::
+    Bool ->
     Set.Set OccName ->
     Set.Set Name ->
     String ->
@@ -35,8 +36,9 @@ emitModule ::
     Map.Map Name Typed.FunctionType ->
     HsGroup GhcRn ->
     (Either String (HsModule GhcPs, [Section], [Extension.Extension]), String)
-emitModule exports strict target src hash dts raw lits evidence checked group =
+emitModule char exports strict target src hash dts raw lits facts types group =
     ( moduleResult
+        char
         exports
         target
         src
@@ -48,11 +50,11 @@ emitModule exports strict target src hash dts raw lits evidence checked group =
     , moduleLogs constructorEnv group
     )
     where
-        hints = occurrenceTypes evidence
-        (helperTypes, adjustType) = specializeHelpers group checked hints
-        types = helperTypes `Map.union` Map.map adjustType raw
+        hints = occurrenceTypes facts
+        (helperTypes, adjustType) = specializeHelpers group types hints
+        adjustedTypes = helperTypes `Map.union` Map.map adjustType raw
         adjustedHints = Map.map adjustType hints
-        checkedScopes = Map.mapWithKey scope checked
+        checkedScopes = Map.mapWithKey scope types
         scope name info
             | name `Map.member` helperTypes =
                 empty {Typed.checkedGivens = Typed.checkedGivens givens}
@@ -65,8 +67,8 @@ emitModule exports strict target src hash dts raw lits evidence checked group =
                 strict
                 dts
                 lits
-                types
-                evidence {occurrenceTypes = adjustedHints}
+                adjustedTypes
+                facts {occurrenceTypes = adjustedHints}
                 checkedScopes
                 group
         binds = concatMap snd (topLevelGroups group)
@@ -78,6 +80,7 @@ emitModule exports strict target src hash dts raw lits evidence checked group =
                 constructorEnv
 
 moduleResult ::
+    Bool ->
     Set.Set OccName ->
     String ->
     String ->
@@ -87,17 +90,17 @@ moduleResult ::
     Map.Map Name [Specialization] ->
     HsGroup GhcRn ->
     Either String (HsModule GhcPs, [Section], [Extension.Extension])
-moduleResult exports target source hash helpers initial specialized group = do
+moduleResult char exports target src hash helpers initial specialized group = do
     mapM_ checkRecursiveValues groups
-    (datatypeSupport, kindSupport, datatypeDeclarations) <-
+    (kindSupport, datatypeDeclarations) <-
         emitDatatypeSections datatypes
     declarations <-
         concat <$> mapM emitBinding (concatMap snd groups)
     let sections =
             moduleSections
-                source
+                src
                 env
-                datatypeSupport
+                char
                 kindSupport
                 datatypeDeclarations
                 declarations
@@ -113,7 +116,7 @@ moduleResult exports target source hash helpers initial specialized group = do
         hidden =
             Set.intersection exports $
                 O.declaredNames (concatMap sectionDeclarations sections)
-        imports = moduleImports source hidden sections
+        imports = moduleImports src exports hidden sections
     pure (O.moduleD target imports [], sections, extensions)
     where
         groups = topLevelGroups group

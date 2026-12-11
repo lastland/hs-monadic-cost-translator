@@ -6,6 +6,7 @@ module Cost.Translate.Frontend.Expression.Constructors
 import Control.Applicative ((<|>))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, modify', runStateT)
+import Cost.Translate.Builtins (ValueBuiltin (Negation), builtinValue)
 import Cost.Translate.Callable (emitCallable, isComposition, spine)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Arguments
@@ -83,8 +84,9 @@ callable env render expr = case unLoc expr of
 
 negated :: Env -> Render -> Recognize
 negated env render expr = case unLoc expr of
-    NegApp _ nested _ ->
-        Just (negatedAction <$> subAction env render nested)
+    NegApp _ nested (SyntaxExprRn (HsVar _ name))
+        | builtinValue (unLoc name) == Just Negation ->
+            Just (negatedAction <$> subAction env render nested)
     _ -> Nothing
 
 subAction :: Env -> Render -> LHsExpr GhcRn -> Build O.Expr

@@ -1,12 +1,9 @@
 module Cost.Translate.Datatypes.Assembly
-    ( emitDatatypes
-    , emitDatatypeSections
+    ( emitDatatypeSections
     , checkConversionExports
     ) where
 
 import Control.Monad (unless)
-import Cost.Translate.Datatypes.BuiltinDemand (builtinDemandSupport)
-import Cost.Translate.Datatypes.CharSupport (charSupport)
 import Cost.Translate.Datatypes.Constructor
     ( demandCon
     , demandFields
@@ -19,7 +16,6 @@ import Cost.Translate.Datatypes.Conversion
     )
 import Cost.Translate.Datatypes.Declaration
 import Cost.Translate.Datatypes.Demand (demandInstances)
-import Cost.Translate.Datatypes.DemandSupport (generationSupport)
 import Cost.Translate.Datatypes.Generation
 import Cost.Translate.Datatypes.Selectors (selectorDefinitions)
 import Cost.Translate.Kinds (kindSupport)
@@ -29,21 +25,12 @@ import GHC
 import GHC.Types.Name (getOccString)
 import GHC.Utils.Outputable (ppr, showSDocUnsafe)
 
-emitDatatypes :: [TyCon] -> Either String [O.Decl]
-emitDatatypes types = do
-    (common, support, declarations) <- emitDatatypeSections types
-    pure (common ++ support ++ declarations)
-
-emitDatatypeSections :: [TyCon] -> Either String ([O.Decl], [O.Decl], [O.Decl])
+emitDatatypeSections :: [TyCon] -> Either String ([O.Decl], [O.Decl])
 emitDatatypeSections types = do
     support <- kindSupport types
     selectorDecls <- selectorDefinitions types
     declarations <- concat <$> mapM located types
-    pure
-        ( charSupport ++ generationSupport ++ builtinDemandSupport
-        , support
-        , selectorDecls ++ declarations
-        )
+    pure (support, selectorDecls ++ declarations)
     where
         located tc =
             either

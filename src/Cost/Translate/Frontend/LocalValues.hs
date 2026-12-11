@@ -14,7 +14,7 @@ module Cost.Translate.Frontend.LocalValues
     ) where
 
 import Control.Monad (unless)
-import Cost.Translate.Datatypes (renderType)
+import Cost.Translate.Datatypes.Types (renderType)
 import Cost.Translate.Frontend.Allocation (freshPrimed)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Thunks (reuseThunk)
@@ -32,8 +32,8 @@ import Cost.Translate.Sharing
     , renameAllocation
     , vacuousSharing
     )
-import Cost.Translate.Sharing.Specialization (closedScalar)
 import Cost.Translate.Typed (hasFreeVariables)
+import Cost.Translate.Validation (closedScalar)
 import Data.List (mapAccumL)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, maybeToList)
