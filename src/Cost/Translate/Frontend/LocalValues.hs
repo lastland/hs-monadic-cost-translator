@@ -73,7 +73,7 @@ withLocalThunk scope binding name bindingType reference done
         pure
             ( O.doE
                 [O.bind value (O.call "M.force" [reference])]
-                (O.call "Prelude.seq" [O.v value, continuation])
+                (O.app (O.preludeVar "seq") [O.v value, continuation])
             )
     | otherwise = done bound
     where

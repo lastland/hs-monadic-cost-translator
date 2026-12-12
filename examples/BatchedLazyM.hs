@@ -21,12 +21,10 @@ module BatchedLazyM where
 
 import Data.Kind
 import Data.Proxy
-import Prelude as UnqualifiedPrelude
 
 import qualified BatchedLazy as Source
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
-import qualified Prelude
 import qualified Test.QuickCheck as QC
 
 -- ==== Common: datatype conversion and demand support ====
@@ -40,7 +38,7 @@ genField ::
   GeneratedDemand a => Int -> M.Th a -> QC.Gen (M.ThD (M.Dem a))
 genField n t
   = if n <= 1 then
-        Prelude.pure M.Skip
+        pure M.Skip
     else
         QC.liftArbitrary (genDemandBudget (n - 2) (M.tval t))
 
@@ -51,30 +49,30 @@ shrinkField t = QC.liftShrink (shrinkDemandCompatible (M.tval t))
 arbitraryField :: QC.Arbitrary a => Int -> QC.Gen (M.ThD a)
 arbitraryField n
   = if n <= 1 then
-        Prelude.pure M.Skip
+        pure M.Skip
     else
         QC.liftArbitrary (QC.resize (n - 2) QC.arbitrary)
 
 instance GeneratedDemand Int where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand Integer where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand Bool where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand Float where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand Double where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand () where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand a => GeneratedDemand (L.ListT a) where
-  genDemandBudget _ L.NilT = Prelude.pure L.NilD
+  genDemandBudget _ L.NilT = pure L.NilD
   genDemandBudget n (L.ConsT h t)
     = (L.ConsD <$> genField (n `div` 2) h) <*> genField (n `div` 2) t
   shrinkDemandCompatible (L.ConsT h t) (L.ConsD dh dt)
@@ -83,7 +81,7 @@ instance GeneratedDemand a => GeneratedDemand (L.ListT a) where
   shrinkDemandCompatible _ _ = []
 
 instance GeneratedDemand a => GeneratedDemand (M.MaybeT a) where
-  genDemandBudget _ M.NothingT = Prelude.pure M.NothingD
+  genDemandBudget _ M.NothingT = pure M.NothingD
   genDemandBudget n (M.JustT t) = M.JustD <$> genField n t
   shrinkDemandCompatible (M.JustT t) (M.JustD d)
     = [M.JustD s | s <- shrinkField t d]
@@ -297,11 +295,11 @@ potentialM arg0
                    = do (M.tick :: M.MemoristM ())
                         matched' <- M.force arg1
                         (case matched' of
-                           L.NilT -> Prelude.pure (0 :: Int)
+                           L.NilT -> pure (0 :: Int)
                            L.ConsT _ xs
                              -> do arg2 <- M.lazy (count xs)
                                    rhs <- M.force arg2
-                                   Prelude.pure ((1 :: Int) + rhs))
+                                   pure ((1 :: Int) + rhs))
                in count rear)
 
 reverseRearM ::
@@ -314,9 +312,9 @@ reverseRearM rear
                   (case matched of
                      L.NilT -> M.force acc
                      L.ConsT x xs
-                       -> do arg3 <- M.lazy (Prelude.pure (L.ConsT x acc))
+                       -> do arg3 <- M.lazy (pure (L.ConsT x acc))
                              rev xs arg3)
-       arg1 <- M.lazy (Prelude.pure L.NilT)
+       arg1 <- M.lazy (pure L.NilT)
        rev rear arg1
 
 checkM ::
@@ -330,7 +328,7 @@ checkM arg0
                   (case matched' of
                      L.NilT
                        -> (BatchedT <$> M.lazy (reverseRearM rear))
-                            <*> M.lazy (Prelude.pure L.NilT)
+                            <*> M.lazy (pure L.NilT)
                      _ -> M.force arg0))
 
 dequeueM ::
@@ -344,11 +342,11 @@ dequeueM arg0
           BatchedT field0 rear
             -> do matched' <- M.force field0
                   (case matched' of
-                     L.NilT -> Prelude.pure M.NothingT
+                     L.NilT -> pure M.NothingT
                      L.ConsT x front
                        -> let
                             compute0
-                              = do arg1 <- M.lazy (Prelude.pure (BatchedT front rear))
+                              = do arg1 <- M.lazy (pure (BatchedT front rear))
                                    checkM arg1
                           in M.JustT <$> M.lazy (M.PairT x <$> M.lazy compute0)))
 
@@ -361,10 +359,9 @@ enqueueM arg0 x
        (case matched of
           BatchedT front rear
             -> do arg0' <- M.lazy
-                             (BatchedT front <$> M.lazy (Prelude.pure (L.ConsT x rear)))
+                             (BatchedT front <$> M.lazy (pure (L.ConsT x rear)))
                   checkM arg0')
 
 emptyM :: forall (a :: Type). M.MemoristM (BatchedT a)
 emptyM
-  = (BatchedT <$> M.lazy (Prelude.pure L.NilT))
-      <*> M.lazy (Prelude.pure L.NilT)
+  = (BatchedT <$> M.lazy (pure L.NilT)) <*> M.lazy (pure L.NilT)

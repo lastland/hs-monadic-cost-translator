@@ -114,7 +114,7 @@ node env render expr = case constructorSite (constructorResolver env) expr of
             tailBody <- list xs
             pure (construct consTarget [headField, Fresh (lazyThunk tailBody)])
         fieldPlan = maybe (pure (Fresh (lazyThunk absent))) child
-        absent = O.ret (failureExpr "source missing record field")
+        absent = O.ret (O.failureExpr "source missing record field")
         child field
             | Just thunk <- reuseThunk env field = pure (Reused thunk)
             | Just build <- wrapped env (node env render) field =

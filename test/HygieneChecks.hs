@@ -1,11 +1,10 @@
 module HygieneChecks (checkNameHygiene) where
 
 import Control.Exception (IOException, try)
-import Control.Monad (forM, forM_, unless, when)
+import Control.Monad (forM, forM_, unless, void, when)
 import Cost.Translate (generatedName)
 import Data.Char (isAlpha, isAlphaNum, isUpper)
 import Data.List (isPrefixOf, nub, stripPrefix)
-import Data.Maybe (isNothing)
 import GeneratedModules (writeModule)
 import GHC qualified as H
 import GHC.Driver.Backend (noBackend)
@@ -21,7 +20,7 @@ import ReferenceFailure
     ( ExternalDiagnostic(..), translatePublic, externalFailure
     , readLoggedProcess, requireProcessSuccess )
 import System.Directory (getTemporaryDirectory)
-import System.FilePath ((</>), takeFileName, takeDirectory, takeBaseName)
+import System.FilePath ((</>), takeFileName, takeDirectory)
 import System.IO.Temp (createTempDirectory)
 
 checkNameHygiene :: IO ()
@@ -152,7 +151,7 @@ specimen root label contents = do
     either (externalFailure TranslationDiagnostic ("translation failed in " ++ sandbox)) pure result
     writeObserverSupport sandbox
     observer <- writeModule sandbox "Observe" observation
-    _ <- runObserver executable
+    void $ runObserver executable
         ["--make", "-v0", "-fno-write-interface", "-i" ++ sandbox,
          "-odir", sandbox, "-hidir", sandbox, "-package", "MemoristANT",
          "-package", "QuickCheck", observer] $ \origin program arguments ->
@@ -160,26 +159,6 @@ specimen root label contents = do
                      CompilationDiagnostic -> "compile"
                      _ -> "observe"
              in runProcess origin sandbox processLabel program arguments
-    when (label == "prelude") (checkPreludeImports outputPath)
-
--- This checks the import contract only; each publication is compiled and observed first.
-checkPreludeImports :: FilePath -> IO ()
-checkPreludeImports file = do
-    imports <- H.runGhc (Just libdir) $ do
-        flags <- H.getSessionDynFlags
-        _ <- H.setSessionDynFlags flags { H.importPaths = [takeDirectory file] }
-        target <- H.guessTarget file Nothing Nothing
-        H.setTargets [target]
-        _ <- H.depanal [] False
-        summary <- H.getModSummary (H.mkModuleName (takeBaseName file))
-        parsed <- H.parseModule summary
-        pure (map H.unLoc (H.hsmodImports (H.unLoc (H.pm_parsed_source parsed))))
-    let prelude = [i | i <- imports,
-            H.moduleNameString (H.unLoc (H.ideclName i)) == "Prelude"]
-        qualified = [i | i <- prelude, H.ideclQualified i /= H.NotQualified]
-    unless (length prelude == 2 && length qualified == 1
-        && all (isNothing . H.ideclImportList) qualified) $
-        fail "publication must retain exactly one unrestricted qualified Prelude import"
 
 exportsOf :: Maybe FilePath -> [String] -> IO [Occ.OccName]
 exportsOf source modules = H.runGhc (Just libdir) $ do

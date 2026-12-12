@@ -1,9 +1,13 @@
 module BuiltinChecks (checkBuiltinSupport, checkBuiltinIdentities) where
 
 import BuiltinHarness
-import Control.Monad (forM, forM_, unless)
+import ConstructionAst (collectAst)
+import Control.Monad (forM, forM_, unless, when)
 import Data.List (isInfixOf)
+import GeneratedFunctions (parseHaskellModule)
 import GeneratedModules (writeModule)
+import GHC (hsmodImports, ideclName, mkModuleName, unLoc)
+import GHC.Types.Name.Reader (RdrName(Qual))
 import ObserverHarness qualified as Observer
 import ReferenceFailure (ExternalDiagnostic(..), externalFailure, translatePublic)
 import System.Directory (doesFileExist)
@@ -16,10 +20,19 @@ checkBuiltinSupport = checks "builtin-support"
      ("joint non-Char and explicit provider", joint),
      ("signature-only constraints and direct list call", signatures)]
 
+checkImplicitPrelude :: FilePath -> IO ()
+checkImplicitPrelude output = do
+    published <- parseHaskellModule output
+    let imports = map (unLoc . ideclName . unLoc) (hsmodImports published)
+        qualifiers = [qualifier | Qual qualifier _ <- collectAst published]
+    when (mkModuleName "Prelude" `elem` (imports ++ qualifiers)) $
+        fail (output ++ ": expected implicit, unqualified Prelude")
+
 minimal :: IO ()
 minimal = workspace "minimal" $ \root token -> do
     output <- publish root ("Arithmetic" ++ token) []
         ["run :: Int -> Int -> Int", "run x y = x + y"]
+    checkImplicitPrelude output
     (names, imports) <- surface root output
     unless (all (`notElem` names) ["Scalar", "FoldableT", "GeneratedDemand"]
         && all (`notElem` imports) ["Memorist.Example.List", "Memorist.Data.List", "Test.QuickCheck"]) $
@@ -58,6 +71,7 @@ joint = workspace "joint" $ \root token -> do
             ]
     outputs <- forM inputs $ \(prefix, body) ->
         publish root (prefix ++ token) ["{-# OPTIONS_GHC -Wno-unused-local-binds #-}"] body
+    mapM_ checkImplicitPrelude outputs
     file <- writeModule root "Provider" (provider (map takeBaseName outputs))
     requireCompile root file
 

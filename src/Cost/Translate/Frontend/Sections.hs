@@ -9,7 +9,6 @@ import Cost.Translate.Datatypes.CharSupport (charSupport)
 import Cost.Translate.Datatypes.DemandSupport (generationSupport)
 import Cost.Translate.Foldable (foldableSupport)
 import Cost.Translate.Frontend.Environment
-import Cost.Translate.Frontend.Match.Fallback (freeTerms)
 import Cost.Translate.Frontend.Syntax (collect)
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Pretty
@@ -24,7 +23,7 @@ import Data.Set qualified as Set
 import GHC
 import GHC.Core.Type (splitForAllTyVars)
 import GHC.LanguageExtensions.Type qualified as Extension
-import GHC.Types.Name.Occurrence (OccName, isVarOcc, occNameString)
+import GHC.Types.Name.Occurrence (OccName, occNameString)
 
 moduleSections ::
     String -> Env -> Bool -> [O.Decl] -> [O.Decl] -> [O.Decl] -> [Section]
@@ -76,16 +75,14 @@ moduleExtensions magicHash env =
 moduleImports ::
     String ->
     Set.Set OccName ->
-    Set.Set OccName ->
     [Section] ->
     [LImportDecl GhcPs]
-moduleImports source exports hidden sections =
-    [preludeImport exports hidden declarations]
+moduleImports source hidden sections =
+    preludeImports
         ++ [O.importD "Data.Kind" Nothing | "Type" `Set.member` unqualified]
         ++ [O.importD "Data.Proxy" Nothing | "Proxy" `Set.member` unqualified]
         ++ concat
             [ qualifiedImport "Memorist.Memorist" "M"
-            , qualifiedImport prelude prelude
             , qualifiedImport "GHC.TypeLits" "TypeLits"
             , qualifiedImport source "Source"
             , qualifiedImport "Test.QuickCheck" "QC"
@@ -94,38 +91,14 @@ moduleImports source exports hidden sections =
             ]
     where
         prelude = "Prelude"
-        declarations = concatMap sectionDeclarations sections
-        names = collect declarations :: [RdrName]
+        preludeImports =
+            [O.hideImport prelude (Set.toList hidden) | not (Set.null hidden)]
+                ++ [O.importD prelude (Just prelude) | any usesHidden names]
+        usesHidden (Qual q occ) =
+            moduleNameString q == prelude && occ `Set.member` hidden
+        usesHidden _ = False
+        names = collect (concatMap sectionDeclarations sections) :: [RdrName]
         usedQualifiers = Set.fromList [moduleNameString q | Qual q _ <- names]
         unqualified = Set.fromList [occNameString o | Unqual o <- names]
         qualifiedImport name alias =
             [O.importD name (Just alias) | alias `Set.member` usedQualifiers]
-
-preludeImport ::
-    Set.Set OccName -> Set.Set OccName -> [O.Decl] -> LImportDecl GhcPs
-preludeImport exports hidden declarations =
-    fmap restrict base
-    where
-        prelude = "Prelude"
-        base =
-            if Set.null hidden
-                then O.importD prelude Nothing
-                else O.hideImport prelude (Set.toList hidden)
-        references =
-            freeTerms declarations
-                `Set.union` Set.fromList
-                    [ Unqual occ
-                    | Unqual occ <- collect declarations
-                    , not (isVarOcc occ)
-                    ]
-        used = Set.fromList [occ | Unqual occ <- Set.toList references]
-        needed = (exports `Set.intersection` used) Set.\\ hidden
-        restrict :: ImportDecl GhcPs -> ImportDecl GhcPs
-        restrict declaration =
-            declaration
-                { ideclAs = Just (noLocA (mkModuleName "UnqualifiedPrelude"))
-                , ideclImportList =
-                    if Set.null needed
-                        then Just (Exactly, noLocA [])
-                        else ideclImportList declaration
-                }

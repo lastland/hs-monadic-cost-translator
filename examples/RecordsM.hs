@@ -21,11 +21,9 @@ module RecordsM where
 
 import Data.Kind
 import Data.Proxy
-import Prelude as UnqualifiedPrelude
 
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
-import qualified Prelude
 import qualified Records as Source
 import qualified Test.QuickCheck as QC
 
@@ -40,7 +38,7 @@ genField ::
   GeneratedDemand a => Int -> M.Th a -> QC.Gen (M.ThD (M.Dem a))
 genField n t
   = if n <= 1 then
-        Prelude.pure M.Skip
+        pure M.Skip
     else
         QC.liftArbitrary (genDemandBudget (n - 2) (M.tval t))
 
@@ -51,30 +49,30 @@ shrinkField t = QC.liftShrink (shrinkDemandCompatible (M.tval t))
 arbitraryField :: QC.Arbitrary a => Int -> QC.Gen (M.ThD a)
 arbitraryField n
   = if n <= 1 then
-        Prelude.pure M.Skip
+        pure M.Skip
     else
         QC.liftArbitrary (QC.resize (n - 2) QC.arbitrary)
 
 instance GeneratedDemand Int where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand Integer where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand Bool where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand Float where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand Double where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand () where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand a => GeneratedDemand (L.ListT a) where
-  genDemandBudget _ L.NilT = Prelude.pure L.NilD
+  genDemandBudget _ L.NilT = pure L.NilD
   genDemandBudget n (L.ConsT h t)
     = (L.ConsD <$> genField (n `div` 2) h) <*> genField (n `div` 2) t
   shrinkDemandCompatible (L.ConsT h t) (L.ConsD dh dt)
@@ -83,7 +81,7 @@ instance GeneratedDemand a => GeneratedDemand (L.ListT a) where
   shrinkDemandCompatible _ _ = []
 
 instance GeneratedDemand a => GeneratedDemand (M.MaybeT a) where
-  genDemandBudget _ M.NothingT = Prelude.pure M.NothingD
+  genDemandBudget _ M.NothingT = pure M.NothingD
   genDemandBudget n (M.JustT t) = M.JustD <$> genField n t
   shrinkDemandCompatible (M.JustT t) (M.JustD d)
     = [M.JustD s | s <- shrinkField t d]
@@ -439,7 +437,7 @@ readMaybeM arg0
        matched <- M.force arg0
        (case matched of
           M.JustT x -> M.force x
-          _ -> Prelude.error "source pattern match failure")
+          _ -> error "source pattern match failure")
 
 readPairM :: forall (a :: Type). M.Th (NestedT a) -> M.MemoristM a
 readPairM arg0
@@ -452,8 +450,8 @@ readPairM arg0
                      EndT field1
                        -> do matched'' <- M.force field1
                              (case matched'' of M.PairT x _ -> M.force x)
-                     _ -> Prelude.error "source pattern match failure")
-          _ -> Prelude.error "source pattern match failure")
+                     _ -> error "source pattern match failure")
+          _ -> error "source pattern match failure")
 
 nestedM :: forall (a :: Type). M.Th a -> M.MemoristM a
 nestedM x
@@ -466,11 +464,7 @@ nestedM x
                                    (EndT
                                       <$>
                                         M.lazy
-                                          (M.PairT x
-                                             <$>
-                                               M.lazy
-                                                 (Prelude.pure
-                                                    (Prelude.error "source undefined")))))
+                                          (M.PairT x <$> M.lazy (pure (error "source undefined")))))
                   readPairM arg2
        arg0 <- M.lazy (M.JustT <$> M.lazy compute0)
        readMaybeM arg0
@@ -486,7 +480,7 @@ pairedM x
   = do (M.tick :: M.MemoristM ())
        arg0 <- M.lazy
                  (ConstructorT_58_42_58 x
-                    <$> M.lazy (Prelude.pure (Prelude.error "source undefined")))
+                    <$> M.lazy (pure (error "source undefined")))
        firstM arg0
 
 readBoxM :: M.Th BoxT -> M.MemoristM Int
@@ -500,12 +494,9 @@ recordedM x
   = do (M.tick :: M.MemoristM ())
        b <- M.lazy
               (BoxT x
-                 <$>
-                   M.lazy
-                     (Prelude.pure (Prelude.error "source undefined") ::
-                        M.MemoristM Int))
+                 <$> M.lazy (pure (error "source undefined") :: M.MemoristM Int))
        arg0 <- M.lazy (readBoxM (b :: M.Th BoxT))
        lhs <- M.force arg0
        arg1 <- M.lazy (payloadM (b :: M.Th BoxT))
        rhs <- M.force arg1
-       Prelude.pure (lhs + rhs)
+       pure (lhs + rhs)

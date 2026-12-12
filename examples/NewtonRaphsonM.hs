@@ -11,11 +11,8 @@
 
 module NewtonRaphsonM where
 
-import Prelude as UnqualifiedPrelude
-
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
-import qualified Prelude
 
 -- ==== Module-specific: translated bindings from NewtonRaphson ====
 
@@ -23,7 +20,7 @@ initial1M :: M.Th Double -> M.MemoristM Double
 initial1M n
   = do (M.tick :: M.MemoristM ())
        nValue <- M.force (n :: M.Th Double)
-       Prelude.pure (nValue / (2 :: Double))
+       pure (nValue / (2 :: Double))
 
 withinToleranceM :: M.Th Double -> M.Th Double -> M.MemoristM Bool
 withinToleranceM eps delta
@@ -33,21 +30,20 @@ withinToleranceM eps delta
        if deltaValue <= epsValue then
            do arg1 <- M.lazy
                         (do arg4 <- M.lazy
-                                      (do operand <- Prelude.pure deltaValue
-                                          Prelude.pure (Prelude.negate operand))
+                                      (do operand <- pure deltaValue
+                                          pure (negate operand))
                             lhs' <- M.force arg4
-                            Prelude.pure (lhs' <= epsValue))
+                            pure (lhs' <= epsValue))
               M.force arg1
        else
-           Prelude.pure False
+           pure False
 
 withinM ::
   M.Th Double -> M.Th (L.ListT Double) -> M.MemoristM Double
 withinM eps arg0
   = do (M.tick :: M.MemoristM ())
        let nextEquation0
-             = Prelude.pure
-                 (Prelude.error "within: expected two successive approximations")
+             = pure (error "within: expected two successive approximations")
        matched <- M.force arg0
        (case matched of
           L.ConsT a suffix
@@ -57,7 +53,7 @@ withinM eps arg0
                        -> do condition <- do arg1 <- M.lazy
                                                        (do aValue <- M.force (a :: M.Th Double)
                                                            bValue <- M.force (b :: M.Th Double)
-                                                           Prelude.pure (aValue - bValue))
+                                                           pure (aValue - bValue))
                                              withinToleranceM (eps :: M.Th Double) arg1
                              if condition then
                                  (M.force b :: M.MemoristM Double)
@@ -71,8 +67,7 @@ relativeM ::
 relativeM eps arg0
   = do (M.tick :: M.MemoristM ())
        let nextEquation0
-             = Prelude.pure
-                 (Prelude.error "relative: expected two successive approximations")
+             = pure (error "relative: expected two successive approximations")
        matched <- M.force arg0
        (case matched of
           L.ConsT a suffix
@@ -82,8 +77,7 @@ relativeM eps arg0
                        -> do condition <- do arg1 <- M.lazy
                                                        (do aValue <- M.force (a :: M.Th Double)
                                                            bValue <- M.force (b :: M.Th Double)
-                                                           Prelude.pure
-                                                             ((aValue / bValue) - (1 :: Double)))
+                                                           pure ((aValue / bValue) - (1 :: Double)))
                                              withinToleranceM (eps :: M.Th Double) arg1
                              if condition then
                                  (M.force b :: M.MemoristM Double)
@@ -97,7 +91,7 @@ nextM n x
   = do (M.tick :: M.MemoristM ())
        xValue <- M.force (x :: M.Th Double)
        nValue <- M.force (n :: M.Th Double)
-       Prelude.pure ((xValue + (nValue / xValue)) / (2 :: Double))
+       pure ((xValue + (nValue / xValue)) / (2 :: Double))
 
 approximationsM ::
   M.Th Double -> M.Th Double -> M.MemoristM (L.ListT Double)

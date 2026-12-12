@@ -12,11 +12,9 @@
 module GuardsM where
 
 import Data.Kind
-import Prelude as UnqualifiedPrelude
 
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
-import qualified Prelude
 
 -- ==== Common: scalar support ====
 
@@ -41,16 +39,16 @@ instance Scalar ()
 keepM :: M.Th Int -> M.MemoristM Int
 keepM x
   = do (M.tick :: M.MemoristM ())
-       unused <- (M.lazy (Prelude.pure (Prelude.error "unused")) ::
+       unused <- (M.lazy (pure (error "unused")) ::
                     M.MemoristM (M.Th Int))
        xValue <- M.force (x :: M.Th Int)
-       (let arg1 = Prelude.pure xValue
+       (let arg1 = pure xValue
         in
           if xValue < (xValue + (1 :: Int)) then
               arg1
           else
               do undefinedValue <- do arg2 <- M.lazy
-                                                (Prelude.pure (Prelude.error "source undefined") ::
+                                                (pure (error "source undefined") ::
                                                    M.MemoristM Bool)
                                       M.force arg2
                  if undefinedValue then
@@ -62,13 +60,13 @@ pickM :: forall (a :: Type). Num a => M.Th Char -> M.MemoristM a
 pickM c
   = do (M.tick :: M.MemoristM ())
        cValue <- M.force (c :: M.Th Char)
-       if cValue == 'z' then Prelude.pure 10 else Prelude.pure 20
+       if cValue == 'z' then pure 10 else pure 20
 
 namedM ::
   forall (a :: Type). Num a => M.Th (L.ListT Char) -> M.MemoristM a
 namedM arg0
   = do (M.tick :: M.MemoristM ())
-       let nextEquation0 = Prelude.pure 4
+       let nextEquation0 = pure 4
        matched <- M.force arg0
        (case matched of
           L.ConsT field0 field1
@@ -81,7 +79,7 @@ namedM arg0
                                     if matched''' == 'b' then
                                         do matched'''' <- M.force field3
                                            (case matched'''' of
-                                              L.NilT -> Prelude.pure 3
+                                              L.NilT -> pure 3
                                               _ -> nextEquation0)
                                     else
                                         nextEquation0
@@ -94,7 +92,7 @@ tagM :: forall (a :: Type). Num a => M.Th Char -> M.MemoristM a
 tagM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
-       if matched == 'a' then Prelude.pure 1 else Prelude.pure 2
+       if matched == 'a' then pure 1 else pure 2
 
 observedM ::
   forall (a :: Type) (p :: Type). Num a => M.Th p -> M.MemoristM a
@@ -102,25 +100,25 @@ observedM x
   = do (M.tick :: M.MemoristM ())
        arg0 <- M.lazy
                  (do arg2 <- M.lazy
-                               (do arg4 <- M.lazy (Prelude.pure 'a')
+                               (do arg4 <- M.lazy (pure 'a')
                                    tagM arg4)
                      arg3 <- M.lazy
                                (do arg5 <- M.lazy
-                                             ((L.ConsT <$> M.lazy (Prelude.pure 'a'))
+                                             ((L.ConsT <$> M.lazy (pure 'a'))
                                                 <*>
                                                   M.lazy
-                                                    ((L.ConsT <$> M.lazy (Prelude.pure 'b'))
-                                                       <*> M.lazy (Prelude.pure L.NilT)))
+                                                    ((L.ConsT <$> M.lazy (pure 'b'))
+                                                       <*> M.lazy (pure L.NilT)))
                                    namedM arg5)
                      lhs' <- M.force arg2
                      rhs' <- M.force arg3
-                     Prelude.pure (lhs' + rhs'))
+                     pure (lhs' + rhs'))
        arg1 <- M.lazy
-                 (do arg6 <- M.lazy (Prelude.pure 'z')
+                 (do arg6 <- M.lazy (pure 'z')
                      pickM arg6)
        lhs <- M.force arg0
        rhs <- M.force arg1
-       Prelude.pure (lhs + rhs)
+       pure (lhs + rhs)
 
 fallbackM ::
   forall (a :: Type).
@@ -129,7 +127,7 @@ fallbackM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
        if matched == 0 then
-           Prelude.pure (Prelude.error "source undefined")
+           pure (error "source undefined")
        else
            M.force arg0
 
@@ -146,17 +144,16 @@ guardedM ::
 guardedM x
   = do (M.tick :: M.MemoristM ())
        caseThunk0 <- M.lazy
-                       (L.ConsT x
-                          <$> M.lazy (Prelude.pure (Prelude.error "source undefined")))
-       let nextEquation0 = Prelude.pure (Prelude.error "source undefined")
+                       (L.ConsT x <$> M.lazy (pure (error "source undefined")))
+       let nextEquation0 = pure (error "source undefined")
        matched <- M.force caseThunk0
        (case matched of
           L.ConsT h _
             -> do z <- M.lazy
                          (do hValue <- M.force h
                              hValue' <- M.force h
-                             Prelude.pure (hValue + hValue'))
-                  arg5 <- M.lazy (Prelude.pure 0)
+                             pure (hValue + hValue'))
+                  arg5 <- M.lazy (pure 0)
                   zValue <- M.force z
                   rhs <- M.force arg5
                   if zValue > rhs then M.force z else nextEquation0
@@ -169,13 +166,13 @@ chooseM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
        (case matched of
-          L.NilT -> Prelude.pure (Prelude.error "source undefined")
+          L.NilT -> pure (error "source undefined")
           L.ConsT y _
-            -> do arg1 <- M.lazy (Prelude.pure 0)
+            -> do arg1 <- M.lazy (pure 0)
                   yValue <- M.force y
                   rhs <- M.force arg1
                   if yValue < rhs then
-                      Prelude.pure (Prelude.error "source undefined")
+                      pure (error "source undefined")
                   else
                       M.force y)
 
@@ -185,6 +182,5 @@ orderedM ::
 orderedM x
   = do (M.tick :: M.MemoristM ())
        arg0 <- M.lazy
-                 (L.ConsT x
-                    <$> M.lazy (Prelude.pure (Prelude.error "source undefined")))
+                 (L.ConsT x <$> M.lazy (pure (error "source undefined")))
        chooseM arg0

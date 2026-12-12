@@ -12,10 +12,8 @@
 module ScopedAnnotationsM where
 
 import Data.Kind
-import Prelude as UnqualifiedPrelude
 
 import qualified Memorist.Memorist as M
-import qualified Prelude
 
 -- ==== Common: scalar support ====
 
@@ -42,30 +40,30 @@ workM ::
   (Num a, Eq a, Scalar a) => M.Th a -> M.MemoristM a
 workM n
   = do (M.tick :: M.MemoristM ())
-       arg1 <- M.lazy (Prelude.pure 0)
+       arg1 <- M.lazy (pure 0)
        nValue <- M.force n
        rhs <- M.force arg1
        if nValue == rhs then
-           do arg3 <- M.lazy (Prelude.pure 1)
+           do arg3 <- M.lazy (pure 1)
               nValue' <- M.force n
               rhs' <- M.force arg3
-              Prelude.pure (nValue' + rhs')
+              pure (nValue' + rhs')
        else
            do arg4 <- M.lazy
                         (do arg6 <- M.lazy
                                       (do nValue'' <- M.force n
                                           nValue''' <- M.force n
-                                          Prelude.pure (nValue'' - nValue'''))
+                                          pure (nValue'' - nValue'''))
                             workM arg6)
-              arg5 <- M.lazy (Prelude.pure 1)
+              arg5 <- M.lazy (pure 1)
               lhs <- M.force arg4
               rhs'' <- M.force arg5
-              Prelude.pure (lhs + rhs'')
+              pure (lhs + rhs'')
 
 sharedM ::
   forall (a :: Type). (Num a, Eq a, Scalar a) => M.MemoristM a
 sharedM
-  = do arg0 <- M.lazy (Prelude.pure 18446744073709551616)
+  = do arg0 <- M.lazy (pure 18446744073709551616)
        workM arg0
 
 caseFactoryM ::
@@ -77,14 +75,11 @@ caseFactoryM arg0
        let inner :: forall (a :: Type). M.Th a -> M.MemoristM Int
            inner arg1
              = do (M.tick :: M.MemoristM ())
-                  arg1' <- M.lazy (Prelude.pure 1)
+                  arg1' <- M.lazy (pure 1)
                   yValue <- M.force caseThunk0
                   rhs <- M.force arg1'
-                  if yValue == rhs then
-                      Prelude.pure (1 :: Int)
-                  else
-                      Prelude.pure (2 :: Int)
-       arg2 <- M.lazy (Prelude.pure True :: M.MemoristM Bool)
+                  if yValue == rhs then pure (1 :: Int) else pure (2 :: Int)
+       arg2 <- M.lazy (pure True :: M.MemoristM Bool)
        inner arg2
 
 guardFactoryM ::
@@ -96,14 +91,11 @@ guardFactoryM arg0
        let inner :: forall (a :: Type). M.Th a -> M.MemoristM Int
            inner arg1
              = do (M.tick :: M.MemoristM ())
-                  arg1' <- M.lazy (Prelude.pure 1)
+                  arg1' <- M.lazy (pure 1)
                   yValue <- M.force guardThunk0
                   rhs <- M.force arg1'
-                  if yValue == rhs then
-                      Prelude.pure (1 :: Int)
-                  else
-                      Prelude.pure (2 :: Int)
-       arg2 <- M.lazy (Prelude.pure True :: M.MemoristM Bool)
+                  if yValue == rhs then pure (1 :: Int) else pure (2 :: Int)
+       arg2 <- M.lazy (pure True :: M.MemoristM Bool)
        inner arg2
 
 guardFactoryRenamedM ::
@@ -115,20 +107,17 @@ guardFactoryRenamedM arg0
        let inner :: forall (b :: Type). M.Th b -> M.MemoristM Int
            inner arg1
              = do (M.tick :: M.MemoristM ())
-                  arg1' <- M.lazy (Prelude.pure 1)
+                  arg1' <- M.lazy (pure 1)
                   yValue <- M.force guardThunk0
                   rhs <- M.force arg1'
-                  if yValue == rhs then
-                      Prelude.pure (1 :: Int)
-                  else
-                      Prelude.pure (2 :: Int)
-       arg2 <- M.lazy (Prelude.pure True :: M.MemoristM Bool)
+                  if yValue == rhs then pure (1 :: Int) else pure (2 :: Int)
+       arg2 <- M.lazy (pure True :: M.MemoristM Bool)
        inner arg2
 
 ignoreM :: forall (t :: Type). M.Th t -> M.MemoristM Int
 ignoreM arg0
   = do (M.tick :: M.MemoristM ())
-       Prelude.pure (1 :: Int)
+       pure (1 :: Int)
 
 caseParameterM :: forall (a :: Type). M.Th a -> M.MemoristM Int
 caseParameterM x
@@ -138,7 +127,7 @@ caseParameterM x
            inner arg0
              = do (M.tick :: M.MemoristM ())
                   ignoreM caseThunk0
-       arg1 <- M.lazy (Prelude.pure True :: M.MemoristM Bool)
+       arg1 <- M.lazy (pure True :: M.MemoristM Bool)
        inner arg1
 
 guardParameterM :: forall (a :: Type). M.Th a -> M.MemoristM Int
@@ -149,7 +138,7 @@ guardParameterM x
            inner arg0
              = do (M.tick :: M.MemoristM ())
                   ignoreM guardThunk0
-       arg1 <- M.lazy (Prelude.pure True :: M.MemoristM Bool)
+       arg1 <- M.lazy (pure True :: M.MemoristM Bool)
        inner arg1
 
 caseParameterRenamedM ::
@@ -161,5 +150,5 @@ caseParameterRenamedM x
            inner arg0
              = do (M.tick :: M.MemoristM ())
                   ignoreM caseThunk0
-       arg1 <- M.lazy (Prelude.pure True :: M.MemoristM Bool)
+       arg1 <- M.lazy (pure True :: M.MemoristM Bool)
        inner arg1

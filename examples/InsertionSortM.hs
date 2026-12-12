@@ -12,11 +12,9 @@
 module InsertionSortM where
 
 import Data.Kind
-import Prelude as UnqualifiedPrelude
 
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
-import qualified Prelude
 
 -- ==== Common: scalar support ====
 
@@ -46,12 +44,12 @@ insertM x ys
   = do (M.tick :: M.MemoristM ())
        matched <- M.force ys
        (case matched of
-          L.NilT -> L.ConsT x <$> M.lazy (Prelude.pure L.NilT)
+          L.NilT -> L.ConsT x <$> M.lazy (pure L.NilT)
           L.ConsT y rest
             -> do xValue <- M.force x
                   yValue <- M.force y
                   if xValue <= yValue then
-                      Prelude.pure (L.ConsT x ys)
+                      pure (L.ConsT x ys)
                   else
                       L.ConsT y <$> M.lazy (insertM x rest))
 
@@ -62,7 +60,7 @@ insertionSortM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
        (case matched of
-          L.NilT -> Prelude.pure L.NilT
+          L.NilT -> pure L.NilT
           L.ConsT x xs
             -> do arg1 <- M.lazy (insertionSortM xs)
                   insertM x arg1)

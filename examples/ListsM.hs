@@ -12,12 +12,10 @@
 module ListsM where
 
 import Data.Kind
-import Prelude as UnqualifiedPrelude
 
 import qualified Memorist.Data.List as L
 import qualified Memorist.Example.List as ML
 import qualified Memorist.Memorist as M
-import qualified Prelude
 
 -- ==== Common: foldable support ====
 
@@ -34,12 +32,12 @@ class FoldableT t where
   concatMapT tf txs
     = do M.tick
          callback <- M.lazy
-                       (Prelude.pure
+                       (pure
                           (\ x rest
                              -> do f <- M.force tf
                                    ys <- M.lazy (f x)
                                    ML.appendM ys rest))
-         nil <- M.lazy (Prelude.pure L.NilT)
+         nil <- M.lazy (pure L.NilT)
          foldrT callback nil txs
 
 instance FoldableT L.ListT where
@@ -86,13 +84,13 @@ instance FoldableT (M.PairT c) where
 singletonM :: forall (a :: Type). M.Th a -> M.MemoristM (L.ListT a)
 singletonM x
   = do (M.tick :: M.MemoristM ())
-       L.ConsT x <$> M.lazy (Prelude.pure L.NilT)
+       L.ConsT x <$> M.lazy (pure L.NilT)
 
 concatMapSingletonM ::
   forall (a :: Type). M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
 concatMapSingletonM xs
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy (Prelude.pure singletonM)
+       arg0 <- M.lazy (pure singletonM)
        concatMapT arg0 xs
 
 reverseAccM ::
@@ -105,9 +103,9 @@ reverseAccM xs
                   (case matched of
                      L.NilT -> M.force acc
                      L.ConsT y ys
-                       -> do arg3 <- M.lazy (Prelude.pure (L.ConsT y acc))
+                       -> do arg3 <- M.lazy (pure (L.ConsT y acc))
                              rev ys arg3)
-       arg1 <- M.lazy (Prelude.pure L.NilT)
+       arg1 <- M.lazy (pure L.NilT)
        rev xs arg1
 
 appendM ::
@@ -126,10 +124,10 @@ reverseNaiveM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
        (case matched of
-          L.NilT -> Prelude.pure L.NilT
+          L.NilT -> pure L.NilT
           L.ConsT x xs
             -> do arg0' <- M.lazy (reverseNaiveM xs)
-                  arg1 <- M.lazy (L.ConsT x <$> M.lazy (Prelude.pure L.NilT))
+                  arg1 <- M.lazy (L.ConsT x <$> M.lazy (pure L.NilT))
                   appendM arg0' arg1)
 
 concatRightM ::
@@ -137,8 +135,8 @@ concatRightM ::
   M.Th (L.ListT (L.ListT a)) -> M.MemoristM (L.ListT a)
 concatRightM xss
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy (Prelude.pure appendM)
-       arg1 <- M.lazy (Prelude.pure L.NilT)
+       arg0 <- M.lazy (pure appendM)
+       arg1 <- M.lazy (pure L.NilT)
        foldrT arg0 arg1 xss
 
 concatOfMapSingletonM ::
@@ -146,7 +144,7 @@ concatOfMapSingletonM ::
 concatOfMapSingletonM xs
   = do (M.tick :: M.MemoristM ())
        arg0 <- M.lazy
-                 (do arg1 <- M.lazy (Prelude.pure singletonM)
+                 (do arg1 <- M.lazy (pure singletonM)
                      ML.mapMM arg1 xs)
        concatRightM arg0
 
@@ -155,8 +153,8 @@ concatLeftM ::
   M.Th (L.ListT (L.ListT a)) -> M.MemoristM (L.ListT a)
 concatLeftM xss
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy (Prelude.pure appendM)
-       arg1 <- M.lazy (Prelude.pure L.NilT)
+       arg0 <- M.lazy (pure appendM)
+       arg1 <- M.lazy (pure L.NilT)
        foldlT arg0 arg1 xss
 
 takeM ::
@@ -166,15 +164,15 @@ takeM n arg0
   = do (M.tick :: M.MemoristM ())
        nValue <- M.force (n :: M.Th Int)
        if nValue <= (0 :: Int) then
-           Prelude.pure L.NilT
+           pure L.NilT
        else
            do matched <- M.force arg0
               (case matched of
-                 L.NilT -> Prelude.pure L.NilT
+                 L.NilT -> pure L.NilT
                  L.ConsT x xs
                    -> L.ConsT x
                         <$>
-                          (do arg4 <- M.lazy (Prelude.pure (nValue - (1 :: Int)))
+                          (do arg4 <- M.lazy (pure (nValue - (1 :: Int)))
                               M.lazy (takeM arg4 xs)))
 
 repeatM :: forall (a :: Type). M.Th a -> M.MemoristM (L.ListT a)
@@ -198,8 +196,8 @@ secondM arg0
             -> do matched' <- M.force field0
                   (case matched' of
                      L.ConsT x _ -> M.force x
-                     _ -> Prelude.error "source pattern match failure")
-          _ -> Prelude.error "source pattern match failure")
+                     _ -> error "source pattern match failure")
+          _ -> error "source pattern match failure")
 
 streamM ::
   forall (t :: Type). Num t => M.Th t -> M.MemoristM (L.ListT t)
@@ -208,10 +206,10 @@ streamM n
        (let
           compute0
             = do arg2 <- M.lazy
-                           (do arg4 <- M.lazy (Prelude.pure 1)
+                           (do arg4 <- M.lazy (pure 1)
                                nValue <- M.force n
                                rhs <- M.force arg4
-                               Prelude.pure (nValue + rhs))
+                               pure (nValue + rhs))
                  streamM arg2
         in L.ConsT n <$> M.lazy compute0)
 
@@ -232,16 +230,15 @@ restM n
 alwaysM :: forall (p :: Type). M.Th p -> M.MemoristM Bool
 alwaysM x
   = do (M.tick :: M.MemoristM ())
-       (Prelude.pure True :: M.MemoristM Bool)
+       (pure True :: M.MemoristM Bool)
 
 filteredM :: forall (a :: Type). M.Th a -> M.MemoristM a
 filteredM x
   = do (M.tick :: M.MemoristM ())
        arg0 <- M.lazy
-                 (do arg1 <- M.lazy (Prelude.pure alwaysM)
+                 (do arg1 <- M.lazy (pure alwaysM)
                      arg2 <- M.lazy
-                               (L.ConsT x
-                                  <$> M.lazy (Prelude.pure (Prelude.error "source undefined")))
+                               (L.ConsT x <$> M.lazy (pure (error "source undefined")))
                      ML.filterM arg1 arg2)
        ML.headM arg0
 
@@ -251,55 +248,53 @@ addM x y
   = do (M.tick :: M.MemoristM ())
        xValue <- M.force x
        yValue <- M.force y
-       Prelude.pure (xValue + yValue)
+       pure (xValue + yValue)
 
 foldedM ::
   forall (t :: Type -> Type) (b :: Type).
   (FoldableT t, Num b) => M.Th (t b) -> M.MemoristM b
 foldedM xs
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy (Prelude.pure addM)
-       arg1 <- M.lazy (Prelude.pure 0)
+       arg0 <- M.lazy (pure addM)
+       arg1 <- M.lazy (pure 0)
        foldrT arg0 arg1 xs
 
 summedFromLeftM ::
   forall (a :: Type). Num a => M.Th a -> M.MemoristM a
 summedFromLeftM x
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy (Prelude.pure addM)
-       arg1 <- M.lazy (Prelude.pure 0)
+       arg0 <- M.lazy (pure addM)
+       arg1 <- M.lazy (pure 0)
        arg2 <- M.lazy
-                 (L.ConsT x <$> M.lazy (L.ConsT x <$> M.lazy (Prelude.pure L.NilT)))
+                 (L.ConsT x <$> M.lazy (L.ConsT x <$> M.lazy (pure L.NilT)))
        foldlT arg0 arg1 arg2
 
 zippedM :: forall (a :: Type). Num a => M.Th a -> M.MemoristM a
 zippedM x
   = do (M.tick :: M.MemoristM ())
        arg0 <- M.lazy
-                 (do arg1 <- M.lazy (Prelude.pure addM)
+                 (do arg1 <- M.lazy (pure addM)
                      arg2 <- M.lazy
-                               (L.ConsT x
-                                  <$> M.lazy (Prelude.pure (Prelude.error "source undefined")))
+                               (L.ConsT x <$> M.lazy (pure (error "source undefined")))
                      arg3 <- M.lazy
-                               (L.ConsT x
-                                  <$> M.lazy (Prelude.pure (Prelude.error "source undefined")))
+                               (L.ConsT x <$> M.lazy (pure (error "source undefined")))
                      ML.zipWithM arg1 arg2 arg3)
        ML.headM arg0
 
 bumpM :: forall (a :: Type). Num a => M.Th a -> M.MemoristM a
 bumpM x
   = do (M.tick :: M.MemoristM ())
-       arg1 <- M.lazy (Prelude.pure 1)
+       arg1 <- M.lazy (pure 1)
        xValue <- M.force x
        rhs <- M.force arg1
-       Prelude.pure (xValue + rhs)
+       pure (xValue + rhs)
 
 mappedM ::
   forall (b :: Type).
   Num b => M.Th (L.ListT b) -> M.MemoristM (L.ListT b)
 mappedM xs
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy (Prelude.pure bumpM)
+       arg0 <- M.lazy (pure bumpM)
        ML.mapMM arg0 xs
 
 mapBumpUnfusedM ::
@@ -307,9 +302,9 @@ mapBumpUnfusedM ::
   Num a => M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
 mapBumpUnfusedM xs
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy (Prelude.pure bumpM)
+       arg0 <- M.lazy (pure bumpM)
        arg1 <- M.lazy
-                 (do arg2 <- M.lazy (Prelude.pure bumpM)
+                 (do arg2 <- M.lazy (pure bumpM)
                      ML.mapMM arg2 xs)
        ML.mapMM arg0 arg1
 
@@ -319,7 +314,7 @@ mapBumpFusedM ::
 mapBumpFusedM xs
   = do (M.tick :: M.MemoristM ())
        arg0 <- M.lazy
-                 (Prelude.pure
+                 (pure
                     (\ partial
                        -> do partial' <- M.lazy (bumpM partial)
                              bumpM partial'))

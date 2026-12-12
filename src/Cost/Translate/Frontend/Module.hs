@@ -67,7 +67,7 @@ emitModule char exports target src hash dts types evidence group =
                 hidden =
                     Set.intersection exports $
                         O.declaredNames (concatMap sectionDeclarations sections)
-                imports = moduleImports src exports hidden sections
+                imports = moduleImports src hidden sections
             pure (O.moduleD target imports [], sections, extensions)
             where
                 groups = topLevelGroups group

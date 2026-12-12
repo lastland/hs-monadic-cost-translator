@@ -6,7 +6,6 @@ module Cost.Translate.Frontend.Patterns
     ) where
 
 import Cost.Translate.Frontend.Environment
-import Cost.Translate.Frontend.Expression.Thunks (failureExpr)
 import Cost.Translate.Frontend.Expression.Values (knownValue)
 import Cost.Translate.Frontend.Match.Facts
 import Cost.Translate.Frontend.Match.Fallback (freeTerms, withFallback)
@@ -31,7 +30,7 @@ matchesWith ::
     Result
 matchesWith body env original args matches =
     matchRows env original equations $ \_ build ->
-        build (failureExpr "source pattern match failure")
+        build (O.failureExpr "source pattern match failure")
     where
         equations =
             [ (getLocA m, zip args (m_pats row), (`body` row))
@@ -146,7 +145,7 @@ soleRoute env fs checks = case traverse branch checks of
                     | otherwise = emitBranch group closed
              in O.caseE value <$> mapM arm groups
         closed rs = compileRows env fs rs unreachable
-        unreachable = failureExpr "source pattern match failure"
+        unreachable = O.failureExpr "source pattern match failure"
 
 uniqueExit :: (a -> Either String Bool) -> [a] -> Either String (Maybe a)
 uniqueExit test = go Nothing

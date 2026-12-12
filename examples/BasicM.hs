@@ -11,10 +11,7 @@
 
 module BasicM where
 
-import Prelude as UnqualifiedPrelude
-
 import qualified Memorist.Memorist as M
-import qualified Prelude
 
 -- ==== Module-specific: translated bindings from Basic ====
 
@@ -27,14 +24,14 @@ doubleM :: M.Th Int -> M.MemoristM Int
 doubleM x
   = do (M.tick :: M.MemoristM ())
        xValue <- M.force (x :: M.Th Int)
-       Prelude.pure (xValue + xValue)
+       pure (xValue + xValue)
 
 sharedM :: M.Th Int -> M.MemoristM Int
 sharedM x
   = do (M.tick :: M.MemoristM ())
        y <- M.lazy (doubleM x)
        yValue <- M.force (y :: M.Th Int)
-       Prelude.pure (yValue + yValue)
+       pure (yValue + yValue)
 
 capturedM :: M.Th Int -> M.MemoristM Int
 capturedM x
@@ -44,9 +41,9 @@ capturedM x
              = do (M.tick :: M.MemoristM ())
                   yValue <- M.force (y :: M.Th Int)
                   zValue <- M.force (z :: M.Th Int)
-                  Prelude.pure (yValue + zValue)
+                  pure (yValue + zValue)
        arg3 <- M.lazy (add (x :: M.Th Int))
        lhs <- M.force arg3
        arg4 <- M.lazy (add (x :: M.Th Int))
        rhs <- M.force arg4
-       Prelude.pure (lhs + rhs)
+       pure (lhs + rhs)

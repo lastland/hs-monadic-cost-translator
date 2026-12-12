@@ -12,11 +12,9 @@
 module MergeSortM where
 
 import Data.Kind
-import Prelude as UnqualifiedPrelude
 
 import qualified Memorist.Data.List as L
 import qualified Memorist.Memorist as M
-import qualified Prelude
 
 -- ==== Common: scalar support ====
 
@@ -62,8 +60,8 @@ mergeM xs ys
                                                        L.ConsT x <$> M.lazy (mergeM xt ys)
                                                    else
                                                        L.ConsT y <$> M.lazy (mergeM xs yt)
-                                           _ -> Prelude.error "source pattern match failure")
-                                _ -> Prelude.error "source pattern match failure")))
+                                           _ -> error "source pattern match failure")
+                                _ -> error "source pattern match failure")))
 
 mergePairsM ::
   forall (a :: Type).
@@ -91,7 +89,7 @@ mergeAllM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
        (case matched of
-          L.NilT -> Prelude.pure L.NilT
+          L.NilT -> pure L.NilT
           L.ConsT xs field1
             -> do matched'' <- M.force field1
                   (case matched'' of
@@ -106,10 +104,9 @@ splitM arg0
   = do (M.tick :: M.MemoristM ())
        matched <- M.force arg0
        (case matched of
-          L.NilT -> Prelude.pure L.NilT
+          L.NilT -> pure L.NilT
           L.ConsT x xs
-            -> (L.ConsT
-                  <$> M.lazy (L.ConsT x <$> M.lazy (Prelude.pure L.NilT)))
+            -> (L.ConsT <$> M.lazy (L.ConsT x <$> M.lazy (pure L.NilT)))
                  <*> M.lazy (splitM xs))
 
 mergeSortM ::

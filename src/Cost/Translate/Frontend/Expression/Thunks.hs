@@ -6,7 +6,6 @@ module Cost.Translate.Frontend.Expression.Thunks
     , suspendArgument
     , lazyArguments
     , lazyThunk
-    , failureExpr
     , tick
     , unsupportedExpression
     , unsupportedCall
@@ -67,7 +66,7 @@ emitVariable env located name =
         Just (Adapter fn _) -> Right (O.ret fn)
         Just (Constructor con 0 _) -> Right (O.ret (O.v con))
         Just Constructor {} -> unsupportedExpression located
-        Just (LiteralFailure message) -> Right (O.ret (failureExpr message))
+        Just (LiteralFailure message) -> Right (O.ret (O.failureExpr message))
         Nothing
             | builtinValue name == Just UnitValue ->
                 Right (O.ret (O.tuple []))
@@ -131,9 +130,6 @@ lazyArguments :: [([O.Stmt], O.Expr)] -> ([O.Expr] -> O.Expr) -> O.Expr
 lazyArguments arguments finish =
     O.doE (concatMap fst arguments) (finish (map snd arguments))
 
-failureExpr :: String -> O.Expr
-failureExpr message = O.call "Prelude.error" [O.string message]
-
 tick :: O.Expr
 tick = O.ann (O.v "M.tick") (monadicType (O.t "()"))
 
@@ -166,7 +162,7 @@ negatedAction :: O.Expr -> O.Expr
 negatedAction action =
     O.doE
         [O.bind "operand" action]
-        (O.ret (O.call "Prelude.negate" [O.v "operand"]))
+        (O.ret (O.negateE (O.v "operand")))
 
 conditionalAction :: O.Expr -> O.Expr -> O.Expr -> O.Expr
 conditionalAction condition yes no =

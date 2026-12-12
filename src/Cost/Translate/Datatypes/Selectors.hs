@@ -57,8 +57,7 @@ emitSelector types quantified recordType tc (name, generated) = do
     pure [O.sig generated signature, O.val generated [O.p "recordThunk"] body]
     where
         missing = Left "missing record selector field type"
-        failure = O.call "Prelude.error" [O.string message]
-        message = "source record selector failure"
+        failure = O.failureExpr "source record selector failure"
 
 selectorCases :: TyCon -> Name -> [(O.Pat, O.Expr)]
 selectorCases tc name =

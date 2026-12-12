@@ -51,7 +51,7 @@ patternAt labels located path = view [] located
             NPat _ literal negative _ ->
                 let value = O.overLit (ol_val (unLoc literal))
                     signed
-                        | isJust negative = O.call "Prelude.negate" [value]
+                        | isJust negative = O.negateE value
                         | otherwise = value
                  in finish names (Equal signed)
             ConPat _ name details -> case details of

@@ -21,12 +21,10 @@ module ThunkArgumentsM where
 
 import Data.Kind
 import Data.Proxy
-import Prelude as UnqualifiedPrelude
 
 import qualified Memorist.Data.List as L
 import qualified Memorist.Example.List as ML
 import qualified Memorist.Memorist as M
-import qualified Prelude
 import qualified Test.QuickCheck as QC
 import qualified ThunkArguments as Source
 
@@ -41,7 +39,7 @@ genField ::
   GeneratedDemand a => Int -> M.Th a -> QC.Gen (M.ThD (M.Dem a))
 genField n t
   = if n <= 1 then
-        Prelude.pure M.Skip
+        pure M.Skip
     else
         QC.liftArbitrary (genDemandBudget (n - 2) (M.tval t))
 
@@ -52,30 +50,30 @@ shrinkField t = QC.liftShrink (shrinkDemandCompatible (M.tval t))
 arbitraryField :: QC.Arbitrary a => Int -> QC.Gen (M.ThD a)
 arbitraryField n
   = if n <= 1 then
-        Prelude.pure M.Skip
+        pure M.Skip
     else
         QC.liftArbitrary (QC.resize (n - 2) QC.arbitrary)
 
 instance GeneratedDemand Int where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand Integer where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand Bool where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand Float where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand Double where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand () where
-  genDemandBudget _ = Prelude.pure
+  genDemandBudget _ = pure
 
 instance GeneratedDemand a => GeneratedDemand (L.ListT a) where
-  genDemandBudget _ L.NilT = Prelude.pure L.NilD
+  genDemandBudget _ L.NilT = pure L.NilD
   genDemandBudget n (L.ConsT h t)
     = (L.ConsD <$> genField (n `div` 2) h) <*> genField (n `div` 2) t
   shrinkDemandCompatible (L.ConsT h t) (L.ConsD dh dt)
@@ -84,7 +82,7 @@ instance GeneratedDemand a => GeneratedDemand (L.ListT a) where
   shrinkDemandCompatible _ _ = []
 
 instance GeneratedDemand a => GeneratedDemand (M.MaybeT a) where
-  genDemandBudget _ M.NothingT = Prelude.pure M.NothingD
+  genDemandBudget _ M.NothingT = pure M.NothingD
   genDemandBudget n (M.JustT t) = M.JustD <$> genField n t
   shrinkDemandCompatible (M.JustT t) (M.JustD d)
     = [M.JustD s | s <- shrinkField t d]
@@ -299,14 +297,14 @@ pairM ::
   M.Th a -> M.Th b -> M.MemoristM (M.PairT a b)
 pairM x y
   = do (M.tick :: M.MemoristM ())
-       Prelude.pure (M.PairT x y)
+       pure (M.PairT x y)
 
 partialM ::
   forall (a :: Type) (b :: Type).
   M.Th a -> M.Th (L.ListT b) -> M.MemoristM (L.ListT (M.PairT a b))
 partialM x xs
   = do (M.tick :: M.MemoristM ())
-       arg0 <- M.lazy (Prelude.pure (pairM x))
+       arg0 <- M.lazy (pure (pairM x))
        ML.mapMM arg0 xs
 
 composedM ::
@@ -315,7 +313,7 @@ composedM ::
 composedM x xs
   = do (M.tick :: M.MemoristM ())
        arg0 <- M.lazy
-                 (Prelude.pure
+                 (pure
                     (\ partial'
                        -> do partial'' <- M.lazy (keepM partial')
                              pairM x partial''))
@@ -332,32 +330,32 @@ consM ::
   M.Th a -> M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
 consM x xs
   = do (M.tick :: M.MemoristM ())
-       Prelude.pure (L.ConsT x xs)
+       pure (L.ConsT x xs)
 
 listM :: forall (a :: Type). M.Th a -> M.MemoristM (L.ListT a)
 listM x
   = do (M.tick :: M.MemoristM ())
-       L.ConsT x <$> M.lazy (L.ConsT x <$> M.lazy (Prelude.pure L.NilT))
+       L.ConsT x <$> M.lazy (L.ConsT x <$> M.lazy (pure L.NilT))
 
 tupleM :: forall (a :: Type). M.Th a -> M.MemoristM (M.PairT a a)
 tupleM x
   = do (M.tick :: M.MemoristM ())
-       Prelude.pure (M.PairT x x)
+       pure (M.PairT x x)
 
 recordM :: forall (a :: Type). M.Th a -> M.MemoristM (BoxT a)
 recordM x
   = do (M.tick :: M.MemoristM ())
-       Prelude.pure (BoxT x x)
+       pure (BoxT x x)
 
 constructorM :: forall (a :: Type). M.Th a -> M.MemoristM (BoxT a)
 constructorM x
   = do (M.tick :: M.MemoristM ())
-       Prelude.pure (BoxT x x)
+       pure (BoxT x x)
 
 badM :: forall (a :: Type). M.Th a -> M.MemoristM a
 badM arg0
   = do (M.tick :: M.MemoristM ())
-       Prelude.pure (Prelude.error "computed argument or field evaluated")
+       pure (error "computed argument or field evaluated")
 
 mixedM :: forall (a :: Type). M.Th a -> M.MemoristM (BoxT a)
 mixedM x
@@ -367,7 +365,7 @@ mixedM x
 ignoreM :: forall (a :: Type). M.Th a -> M.MemoristM Int
 ignoreM arg0
   = do (M.tick :: M.MemoristM ())
-       Prelude.pure (42 :: Int)
+       pure (42 :: Int)
 
 plainM :: forall (a :: Type). M.Th a -> M.MemoristM Int
 plainM x

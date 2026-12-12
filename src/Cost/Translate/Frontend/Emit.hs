@@ -183,7 +183,7 @@ emitLocalValue ::
 emitLocalValue signatures scope binding name match done = do
     checkLocalAliases scope match
     action <- emitMatchBody scope match $ \_ build ->
-        build (failureExpr "source guard failure")
+        build (O.failureExpr "source guard failure")
     let source = unLoc name
         n = localName scope source
         bindingType = Map.lookup source (inferredBindings scope)
@@ -248,12 +248,12 @@ emitNamedFailure ::
     Either String O.Expr
 emitNamedFailure kind env located name arguments = case resolve env name of
     Just (LiteralFailure message) ->
-        O.ret (failureExpr message) <$ mapM_ (emitExpr env) arguments
+        O.ret (O.failureExpr message) <$ mapM_ (emitExpr env) arguments
     _
         | builtinValue name == Just ErrorValue -> do
             message <- literalErrorMessage (getLocA located) arguments
             mapM_ (emitExpr env) (drop 1 arguments)
-            pure (O.ret (failureExpr message))
+            pure (O.ret (O.failureExpr message))
     _ -> unsupportedCall kind located name
 
 emitThunk :: Env -> String -> LHsExpr GhcRn -> Either String ([O.Stmt], O.Expr)

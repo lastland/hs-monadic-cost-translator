@@ -174,22 +174,17 @@ valueDefinitions =
 
 primitiveDefinitions :: [(Module, String, ValueBuiltin)]
 primitiveDefinitions =
-    [ (owner, name, BinaryPrimitive (StrictOperator target))
+    [ (owner, name, BinaryPrimitive (StrictOperator name))
     | (owner, operations) <-
-        [ (gHC_INTERNAL_NUM, [(s, s) | s <- ["+", "-", "*"]])
-        , (gHC_CLASSES, [(s, s) | s <- ["==", "/=", "<", ">", "<=", ">="]])
-        ,
-            ( gHC_INTERNAL_REAL
-            , ("/", "/") : [(s, "Prelude." ++ s) | s <- integral]
-            )
+        [ (gHC_INTERNAL_NUM, ["+", "-", "*"])
+        , (gHC_CLASSES, ["==", "/=", "<", ">", "<=", ">="])
+        , (gHC_INTERNAL_REAL, ["/", "div", "mod", "quot", "rem"])
         ]
-    , (name, target) <- operations
+    , name <- operations
     ]
         ++ [ (gHC_CLASSES, "&&", BinaryPrimitive Conjunction)
            , (gHC_CLASSES, "||", BinaryPrimitive Disjunction)
            ]
-    where
-        integral = ["div", "mod", "quot", "rem"]
 
 promotedBuiltin :: DataCon -> Maybe String
 promotedBuiltin con =

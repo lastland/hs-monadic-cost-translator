@@ -12,10 +12,8 @@
 module TerminalDoM where
 
 import Data.Kind
-import Prelude as UnqualifiedPrelude
 
 import qualified Memorist.Memorist as M
-import qualified Prelude
 
 -- ==== Module-specific: translated bindings from TerminalDo ====
 
@@ -34,13 +32,13 @@ annotatedM c x y
 badM :: forall (a :: Type). M.Th a -> M.MemoristM a
 badM arg0
   = do (M.tick :: M.MemoristM ())
-       Prelude.pure (Prelude.error "unselected branch evaluated")
+       pure (error "unselected branch evaluated")
 
 workM :: M.Th Int -> M.MemoristM Int
 workM x
   = do (M.tick :: M.MemoristM ())
        xValue <- M.force (x :: M.Th Int)
-       Prelude.pure (xValue + xValue)
+       pure (xValue + xValue)
 
 chooseM ::
   forall (a :: Type). M.Th Bool -> M.Th a -> M.Th a -> M.MemoristM a
