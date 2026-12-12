@@ -28,7 +28,6 @@ rdr ns text = case nameParts text of
     (Just qualifier, occ) -> mkRdrQual qualifier (mkOccName ns occ)
     (Nothing, occ) -> mkRdrUnqual (mkOccName ns occ)
 
--- Keep the origin distinct from local variables until GHC prints the name.
 preludeVar :: String -> Expr
 preludeVar = nlHsVar . mkOrig pRELUDE . mkVarOcc
 

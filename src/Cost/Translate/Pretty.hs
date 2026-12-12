@@ -103,8 +103,6 @@ renderImports imports = map renderGroup (filter (not . null) [plain, qualified])
 renderDeclarations :: [Decl] -> SDoc
 renderDeclarations = separated . map (vcat . map renderDecl) . declarationGroups
 
--- An imported term only needs a prefix if the declaration also uses that
--- occurrence for a local name. Explicit aliases such as M and L stay qualified.
 renderDecl :: Decl -> SDoc
 renderDecl decl = withUserStyle context AllTheWay (ppr decl)
     where
