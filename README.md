@@ -142,13 +142,23 @@ QC.quickCheck $ \(x :: Int) -> M.fromPure1 doubleM x `M.exactly` \_ _ -> (1 :: I
 
 ## Testing and Validation
 
-- **Runtime-free checks**: `sh scripts/validate.sh` runs formatting, source limits, HLint, shell
-  checks, policy tests, a warning-clean Cabal build, and runtime-free tests without `hs-pbt/`
-  (see [source-check policy](docs/source-policy.md)).
-- **Reference and integration suites**: Build `hs-pbt/` with `stack build MemoristANT:lib`, then
-  run the Stack suites via `scripts/stack-test.sh`:
+Run the same three checks as CI from the repository root:
 
 ```sh
+sh scripts/validate.sh              # source checks, Cabal build, and runtime-free tests
+sh scripts/validate.sh reference    # checked-in examples and the default reference suite
+sh scripts/validate.sh integration  # both integration suites
+```
+
+Each command runs independently. The first needs only the [validation tools](docs/source-policy.md).
+The other two require Stack and the [pinned `hs-pbt/` submodule](docs/runtime.md).
+If an example translation is out of date, [regenerate it](examples/README.md#regenerating-and-checking-translations)
+with `make -C examples` and review the diff.
+
+For focused runs or the full known-failure inventory, build the CLI and runtime first:
+
+```sh
+stack build cost-translate:exe:cost-translate MemoristANT:lib
 sh scripts/stack-test.sh  # passing reference cases, property tests, and infrastructure
 sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="double"
 sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="grammar-properties"
@@ -159,7 +169,8 @@ sh scripts/stack-test.sh --stack-yaml integration/stack.yaml cost-translate-inte
 `scripts/stack-test.sh` writes full output to a temporary log and prints its path. Pass
 `--known-failures`, `--list-reference-cases`, or `<group>:<source>` to filter or inspect cases
 ([known-failure catalog](test/ReferenceSelection.hs)). If setup reports a runtime fingerprint
-mismatch, verify `hs-pbt/` matches the pinned revision and rebuild `MemoristANT:lib` ([runtime contract](docs/runtime.md)).
+mismatch, verify `hs-pbt/` matches the pinned revision and rebuild `MemoristANT:lib`
+([runtime contract](docs/runtime.md)).
 
 ## License
 

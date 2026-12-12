@@ -6,10 +6,13 @@ lint. Local validation, the optional Git hook, and CI use the same checks.
 ## Tools and configuration
 
 Install Python 3 and the exact GHC, Fourmolu, HLint, and ShellCheck versions in
-[`scripts/source-policy.json`](../scripts/source-policy.json). Full validation
-also needs Cabal and Git for the hook regressions. Standalone staged checks need
-Git; the shared working-tree checks do not need Git metadata. The scripts do not
-install tools; missing tools and version mismatches fail rather than skip a check.
+[`scripts/source-policy.json`](../scripts/source-policy.json). Default
+runtime-free validation also needs Cabal and Git for the hook regressions.
+Runtime validation (`reference` and `integration`) needs Stack, Git, and the
+[pinned `hs-pbt/` checkout](runtime.md); `reference` also uses `make`.
+Standalone staged checks need Git; the shared working-tree checks do not need
+Git metadata. The scripts do not install tools; missing tools and version
+mismatches fail rather than skip a check.
 
 Set `GHC`, `FOURMOLU`, `HLINT`, or `SHELLCHECK` to select an executable. Use an
 absolute executable path when running staged checks, because those checks run
@@ -22,7 +25,7 @@ to hooks or workflows.
 
 ## Everyday commands
 
-Run these commands from the checkout:
+Run these commands from the repository root:
 
 ```sh
 # Format selected implementation files, or omit paths to format all of src/.
@@ -37,8 +40,12 @@ sh scripts/check-hlint.sh
 sh scripts/validate.sh --check-compiler
 sh scripts/validate.sh --print-compiler
 
-# Aggregate checks, regressions, warning-clean build, and runtime-free tests.
+# Source checks, regressions, warning-clean build, and runtime-free tests.
 sh scripts/validate.sh
+
+# Runtime validation (run individually; requires pinned hs-pbt/ and Stack).
+sh scripts/validate.sh reference
+sh scripts/validate.sh integration
 ```
 
 `check-source.sh` first requires Fourmolu-clean input. Only then does it measure
@@ -137,19 +144,16 @@ The staged regressions create disposable repositories and exercise the actual
 hook and shared commands with installed pinned tools. They verify staged versus
 unstaged behavior and check that the index and working files remain unchanged.
 
-CI runs on every push and pull request without path filters. The runtime-free
-job runs compiler preflight and `sh scripts/validate.sh`, then checks the
-committed `examples/*M.hs` translations against fresh generator output.
+CI runs the [three local validation commands](#everyday-commands) on every push
+and pull request. All three select the same installed GHC. The default command
+runs compiler and policy regressions, source checks, a warning-clean Cabal
+build, and runtime-free tests.
 
-Two independent Stack runs build the [pinned `hs-pbt/` submodule](runtime.md).
-One runs passing handwritten references, infrastructure checks, and
-grammar-based property tests (`grammar-properties`); the other runs the
-integration suites. To reproduce them locally after setting up the runtime:
-
-```sh
-sh scripts/stack-test.sh
-sh scripts/stack-test.sh --stack-yaml integration/stack.yaml cost-translate-integration
-```
+Both Stack jobs verify the [pinned `hs-pbt/` checkout](runtime.md) and pass
+`-Wall -Werror` to the selected test targets through `scripts/stack-test.sh`.
+The `reference` job runs [`make -C examples check`](../examples/README.md#regenerating-and-checking-translations)
+before the handwritten references, infrastructure checks, and grammar-based
+property tests. The `integration` job runs both suites in `integration/stack.yaml`.
 
 The default reference run excludes the explicit known-failure catalog. To run
 the complete reference inventory, including those cases with unchanged assertions:
@@ -160,4 +164,5 @@ sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-argument
 
 This command continues after ordinary case failures and exits nonzero while any
 selected reference fails. See the [testing guide](../README.md#testing-and-validation)
-for known-failure-only runs, listings and individual source selectors.
+for direct `scripts/stack-test.sh` invocations, known-failure-only runs,
+listings, and individual source selectors.

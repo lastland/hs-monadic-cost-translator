@@ -155,17 +155,21 @@ lift `q` directly; skipping the tail queue charges 1 tick (`dequeueM`), whereas
 `M.fullDemand` forces `checkM`, `reverseRearM`, and three `rev` calls for 6
 ticks.
 
-## Regenerating Checked-In Translations
+## Regenerating and Checking Translations
 
-After editing an example source or the translator, refresh every `*M.hs` file
-from the repository root:
+From the repository root, choose whether to update the translations or check them:
 
 ```sh
-make -C examples
+make -C examples        # regenerate *M.hs files in place
+make -C examples check  # compare fresh translations with the working tree
 ```
 
-[`Makefile`](Makefile) rebuilds `cost-translate` and `MemoristANT:lib`,
-regenerates every `*M.hs` file, and runs
+Both commands build `cost-translate` and `MemoristANT:lib`, translate each
+source through the CLI, and run
 [`checks/DatatypesSample.hs`](checks/DatatypesSample.hs) to verify the exact
 thunk-naming layout of `DatatypesM.sampleM`. Git ignores companion `*M.hs.log`
 files.
+
+`check` regenerates in a temporary directory and shows a diff for stale,
+missing, or obsolete translations. `sh scripts/validate.sh reference` runs
+this check before the reference suite.

@@ -17,26 +17,7 @@ jobs:
       - &read-tool-pins
         name: Read shared tool pins
         id: tools
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          import re
-
-          config: object = json.loads(Path("scripts/source-policy.json").read_text(encoding="utf-8"))
-          if not isinstance(config, dict):
-              raise SystemExit("source policy configuration must be an object")
-          tools: object = config.get("tools")
-          if not isinstance(tools, dict):
-              raise SystemExit("source policy tool pins must be an object")
-          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-              for name in ("ghc", "hlint", "fourmolu", "shellcheck"):
-                  version: object = tools.get(name)
-                  if not isinstance(version, str) or re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version) is None:
-                      raise SystemExit("invalid source policy tool pin: " + name)
-                  output.write(name + "=" + version + "\n")
-          PY
+        run: python3 test/source_policy.py tool-pins >> "$GITHUB_OUTPUT"
       - name: Set up GHC and Cabal
         id: haskell
         uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d # v2
@@ -74,31 +55,12 @@ jobs:
           key: cabal-${{ runner.os }}-${{ runner.arch }}-ghc-${{ steps.haskell.outputs.ghc-version }}-cabal-${{ steps.haskell.outputs.cabal-version }}-${{ hashFiles('cost-translate.cabal') }}
           restore-keys: |
             cabal-${{ runner.os }}-${{ runner.arch }}-ghc-${{ steps.haskell.outputs.ghc-version }}-cabal-${{ steps.haskell.outputs.cabal-version }}-
-      - name: Check compiler selection before building
-        env:
-          GHC: ${{ steps.haskell.outputs.ghc-exe }}
-        run: |
-          python3 test/compiler_preflight.py
-          sh scripts/validate.sh --check-compiler
       - name: Update package index
         run: cabal update
       - name: Check source policy, lint, regressions, and runtime-free tests
         env:
           GHC: ${{ steps.haskell.outputs.ghc-exe }}
         run: sh scripts/validate.sh
-      - name: Check committed example translations
-        run: |
-          # Regenerate from the inputs alone, so removing a source also removes its copy.
-          rm -f examples/*M.hs
-          printf '%s\n' examples/*.hs | cabal exec -- ghc -XGHC2021 -isrc -package ghc \
-            src/Cost/Translate/Frontend.hs -e 'import System.FilePath' -e '
-              let emit source = do
-                    let output = dropExtension source ++ "M.hs"
-                    (candidate, _) <- generate source (takeBaseName output)
-                    either (fail . Cost.Translate.Diagnostic.renderDiagnostic) (writeFile output . fst) candidate
-              in getContents >>= mapM_ emit . lines'
-          git add -Af -- ':(glob)examples/*M.hs'
-          git diff --cached --exit-code -- ':(glob)examples/*M.hs'
 
   runtime:
     name: Stack / ${{ matrix.suite }}
@@ -107,32 +69,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - suite: reference
-            project: stack.yaml
-            target: cost-translate:test:cost-translate-test
-          - suite: integration
-            project: integration/stack.yaml
-            target: cost-translate-integration
-    env:
-      STACK_YAML: ${{ github.workspace }}/${{ matrix.project }}
+        suite: [reference, integration]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: true
           persist-credentials: false
-      - name: Prepare the pinned Memorist runtime
-        run: |
-          if [ "$(git config -f .gitmodules --get-regexp '^submodule\..*\.path$')" != 'submodule.hs-pbt.path hs-pbt' ]; then
-            echo 'Expected hs-pbt/ to be the only submodule in .gitmodules.' >&2
-            exit 1
-          fi
-          if [ "$(git -C hs-pbt rev-parse HEAD)" != "$(git rev-parse HEAD:hs-pbt)" ]; then
-            echo 'hs-pbt/ is not checked out at the recorded revision.' >&2
-            exit 1
-          fi
       - *read-tool-pins
       - name: Set up GHC and Stack
+        id: haskell
         uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d # v2
         with:
           ghc-version: ${{ steps.tools.outputs.ghc }}
@@ -141,12 +86,8 @@ jobs:
           enable-stack: true
           stack-version: '3.11.1'
       - *setup-hlint
-      # The root suite invokes both the CLI and GHC with -package MemoristANT.
-      # Neither is a build dependency of that test component.
-      - name: Build the CLI and patched runtime for reference tests
-        if: matrix.suite == 'reference'
-        run: stack --system-ghc --no-install-ghc build cost-translate:exe:cost-translate MemoristANT:lib
-      - name: Run the complete suite
+      - name: Validate ${{ matrix.suite }}
         env:
-          TARGET: ${{ matrix.target }}
-        run: sh scripts/stack-test.sh --system-ghc --no-install-ghc "$TARGET" --ghc-options='-Wall -Werror'
+          GHC: ${{ steps.haskell.outputs.ghc-exe }}
+          SUITE: ${{ matrix.suite }}
+        run: sh scripts/validate.sh "$SUITE"

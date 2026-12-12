@@ -14,8 +14,20 @@ not merely because work was completed.
 
 ## Tests
 
-Run Stack tests with `sh scripts/stack-test.sh [arguments]` instead of invoking
-`stack test` directly.
+Before completing substantial work, run all three CI commands:
+
+```sh
+sh scripts/validate.sh
+sh scripts/validate.sh reference
+sh scripts/validate.sh integration
+```
+
+Report baseline failures separately from regressions. For focused Stack tests,
+use `sh scripts/stack-test.sh [arguments]`. After intentional translation changes,
+run `make -C examples` and inspect the generated diffs before validation.
+
+Keep test logic in these shared commands. GitHub Actions provisions tools and
+invokes the same commands as local validation.
 
 ## Source workflow
 
@@ -25,8 +37,6 @@ Run Stack tests with `sh scripts/stack-test.sh [arguments]` instead of invoking
 - After shell changes, run `sh scripts/check-shell.sh`.
 - After each coherent extraction, compile and run affected behavioral tests.
   Preserve independent references and inspect changes to generated behavior.
-- Before completing substantial work, run `sh scripts/validate.sh` and the full
-  Stack reference suite. Report baseline failures separately from regressions.
 - Type-annotate new and modified Python code, including tests.
 - For tool setup, checker failures, or the opt-in staged hook, read
   `docs/source-policy.md`. Hook installation and Git configuration need approval.

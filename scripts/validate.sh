@@ -1,5 +1,5 @@
 #!/bin/sh
-# Select one installed toolchain for Cabal and every child ghc invocation.
+# Select one installed toolchain for Cabal, Stack, and every child ghc invocation.
 set -eu
 
 required_ghc=9.10.3
@@ -18,15 +18,17 @@ die() {
 
 usage() {
     printf '%s\n' \
-        'Usage: sh scripts/validate.sh [--check-compiler|--print-compiler]' \
-        'Run source, shell, and HLint checks, regressions, and runtime-free tests.' \
+        'Usage: sh scripts/validate.sh [reference|integration|--check-compiler|--print-compiler]' \
+        'By default, run source, shell, and HLint checks, regressions, and runtime-free tests.' \
+        'reference: check example translations and run the Stack reference suite.' \
+        'integration: run the Stack integration suites.' \
         'Use installed GHC 9.10.3; no tools are installed by this script.' \
         'Set GHC to a compiler path or command to override discovery.' \
         'Discovery tries ghc-9.10.3, ghc, then Stack (without installing GHC).'
 }
 
 case "$#:${1-}" in
-    0:|1:--check-compiler|1:--print-compiler) ;;
+    0:|1:reference|1:integration|1:--check-compiler|1:--print-compiler) ;;
     1:--help) usage; exit 0 ;;
     *) usage >&2; exit 1 ;;
 esac
@@ -86,12 +88,33 @@ if [ "${1-}" = --print-compiler ]; then
     exit 0
 fi
 printf 'Validating with GHC %s (%s)\n' "$version" "$compiler"
-[ "$#" -eq 0 ] || exit 0
+[ "${1-}" != --check-compiler ] || exit 0
+export GHC="$compiler"
+cd "$root"
+
+if [ "$#" -ne 0 ]; then
+    [ "$(git config -f .gitmodules --get-regexp '^submodule\..*\.path$')" = 'submodule.hs-pbt.path hs-pbt' ] ||
+        die 'expected hs-pbt/ to be the only submodule in .gitmodules'
+    pinned=$(git rev-parse --verify HEAD:hs-pbt) || die 'missing hs-pbt revision in HEAD'
+    [ "$(git -C hs-pbt rev-parse --verify HEAD)" = "$pinned" ] ||
+        die 'run git submodule update --init -- hs-pbt to check out the pinned runtime'
+
+    suite=$1
+    set -- --system-ghc --no-install-ghc
+    if [ "$suite" = reference ]; then
+        export STACK_YAML="$root/stack.yaml"
+        target=cost-translate:test:cost-translate-test
+        # The examples build the CLI and runtime that the reference tests invoke.
+        make -C examples check STACK="stack $*"
+    else
+        export STACK_YAML="$root/integration/stack.yaml"
+        target=cost-translate-integration
+    fi
+    exec sh scripts/stack-test.sh "$@" "$target" --ghc-options='-Wall -Werror'
+fi
 
 command -v cabal >/dev/null 2>&1 || die 'cabal is required for validation'
 command -v python3 >/dev/null 2>&1 || die 'python3 is required for validation'
-export GHC="$compiler"
-cd "$root"
 sh "$root/scripts/check-source.sh"
 sh "$root/scripts/check-shell.sh"
 sh "$root/scripts/check-hlint.sh"

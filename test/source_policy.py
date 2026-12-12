@@ -94,7 +94,7 @@ def load_config() -> PolicyConfig:
     fields = object_fields(decoded, "configuration")
     tools: dict[str, str] = {}
     for key, value in object_fields(fields.get("tools"), "tools").items():
-        if not isinstance(value, str) or not value:
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", value):
             raise PolicyError("source-policy: configuration: expected tool version for " + key)
         tools[key] = value
     if set(tools) != {"ghc", "hlint", "shellcheck", "fourmolu"}:
@@ -502,7 +502,7 @@ def check_hlint(root: Path, config: PolicyConfig) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", nargs="?", choices=["check", "format", "shell", "hlint"])
+    parser.add_argument("command", nargs="?", choices=["check", "format", "shell", "hlint", "tool-pins"])
     parser.add_argument("files", nargs="*")
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--ghc")
@@ -521,6 +521,9 @@ def main() -> int:
             selected = run_self_tests(config, arguments.ghc)
             if arguments.check:
                 check_source(arguments.root, config, selected)
+        elif arguments.command == "tool-pins":
+            for name, version in config.tools.items():
+                print(f"{name}={version}")
         elif arguments.command == "shell":
             check_shell(arguments.root, config)
         elif arguments.command == "hlint":

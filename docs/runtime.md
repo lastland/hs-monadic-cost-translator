@@ -44,6 +44,9 @@ let clients construct their own metadata.
 
 ## Check the contract
 
+The [reference and integration commands](source-policy.md#regressions-and-ci)
+verify the submodule pin and build the runtime. For focused runtime checks:
+
 ```sh
 sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="runtime-allocator generated-construction" --ghc-options='-Wall -Werror'
 hlint hs-pbt/src/Memorist/Base/Core.hs hs-pbt/src/Memorist/Base/ANT.hs
