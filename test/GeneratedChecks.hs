@@ -2,7 +2,7 @@ module GeneratedChecks (checkGeneratedArtifacts, checkScopedRenamingSources) whe
 
 import Control.Monad (unless, when)
 import Data.Char (isSpace)
-import Data.List (isInfixOf, isPrefixOf, sort)
+import Data.List (intercalate, isInfixOf, isPrefixOf, partition, sort)
 import Paths_cost_translate (getDataFileName)
 import qualified ReferenceRunner
 import ReferenceFailure (fatalSetupFailure, ExternalDiagnostic(..), externalFailure)
@@ -114,22 +114,15 @@ checkGeneratedLayout name source = do
     unless (all noTrailingWhitespace sourceLines) $
         fail (name ++ ": found trailing whitespace")
     moduleLine <- exactlyOne "module header" (positions ("module " `isPrefixOf`) sourceLines)
-    let plainImports = positions isPlainImport sourceLines
-        qualifiedImports = positions ("import qualified " `isPrefixOf`) sourceLines
+    let imports = filter ("import " `isPrefixOf`) sourceLines
+        (qualified, plain) = partition ("import qualified " `isPrefixOf`) imports
+        groups = filter (not . null) [sort plain, sort qualified]
+        importBlock = [""] ++ intercalate [""] groups ++ [""]
         declarations = positions isTopLevelDeclaration sourceLines
-    case (plainImports, qualifiedImports, reverse plainImports, reverse qualifiedImports) of
-        (firstPlain:_, firstQualified:_, lastPlain:_, lastQualified:_) -> do
-            unless (firstPlain == moduleLine + 2 && sourceLines !! (moduleLine + 1) == "") $
-                fail (name ++ ": expected one blank line after the module header")
-            unless (consecutive plainImports && consecutive qualifiedImports &&
-                    firstQualified == lastPlain + 2 && sourceLines !! (lastPlain + 1) == "") $
-                fail (name ++ ": expected plain and qualified import groups separated by one blank line")
-            unless (importLines plainImports == sort (importLines plainImports) &&
-                    importLines qualifiedImports == sort (importLines qualifiedImports)) $
-                fail (name ++ ": expected alphabetically sorted import groups")
-            unless (lastQualified + 1 < length sourceLines && sourceLines !! (lastQualified + 1) == "") $
-                fail (name ++ ": expected a blank line after imports")
-        _ -> fail (name ++ ": expected plain and qualified import groups")
+    when (null qualified) $
+        fail (name ++ ": expected qualified runtime imports")
+    unless (importBlock `isPrefixOf` drop (moduleLine + 1) sourceLines) $
+        fail (name ++ ": expected sorted import groups with one blank line around each group")
     when (null declarations) $
         fail (name ++ ": expected at least one top-level declaration")
     case [lineNumber | lineNumber <- declarations,
@@ -140,17 +133,14 @@ checkGeneratedLayout name source = do
   where
     sourceLines = lines source
     noTrailingWhitespace line = null line || not (isSpace (last line))
-    isPlainImport line = "import " `isPrefixOf` line && not ("import qualified " `isPrefixOf` line)
     isTopLevelDeclaration line@(first:_) = not (isSpace first) &&
         not (any (`isPrefixOf` line) ["{-#", "--", "module ", "import "])
     isTopLevelDeclaration [] = False
     positions predicate = map fst . filter (predicate . snd) . zip [0..]
-    importLines = map (sourceLines !!)
     precededBySignature lineNumber = case
         reverse (filter isTopLevelDeclaration (takeWhile (not . null) (reverse (take lineNumber sourceLines)))) of
         [signature] -> "::" `isInfixOf` signature
         _ -> False
-    consecutive indexes = and (zipWith (\a b -> b == a + 1) indexes (drop 1 indexes))
     exactlyOne _ [lineNumber] = pure lineNumber
     exactlyOne label found = fail (name ++ ": expected one " ++ label ++ ", found " ++ show (length found))
     hasOneFinalNewline text = case reverse text of
