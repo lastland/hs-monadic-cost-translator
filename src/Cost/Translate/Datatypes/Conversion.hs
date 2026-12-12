@@ -54,17 +54,17 @@ represented v = O.tc "RepOf" [v]
 
 emitRepr :: Constructor -> O.Decl
 emitRepr c =
-    O.val "reprM" [patternFor (sourceCon c) (fieldNames c)] $
+    O.val "reprM" [O.patternFor (sourceCon c) (fieldNames c)] $
         withWitnesses
             (reprWitnesses c)
             ( O.applicative
                 (O.v (targetCon c))
-                [O.call "M.lazy" [O.call "M.reprM" [O.v x]] | x <- fieldNames c]
+                [O.lazyThunk (O.call "M.reprM" [O.v x]) | x <- fieldNames c]
             )
 
 emitAbstract :: Constructor -> O.Decl
 emitAbstract c =
-    O.val "abstract" [patternFor (targetCon c) (fieldNames c)] $
+    O.val "abstract" [O.patternFor (targetCon c) (fieldNames c)] $
         withWitnesses
             (reprWitnesses c)
             ( O.call
@@ -72,4 +72,4 @@ emitAbstract c =
                 [abstractField x | x <- fieldNames c]
             )
     where
-        abstractField x = O.call "M.abstract" [O.call "M.tval" [O.v x]]
+        abstractField x = O.call "M.abstract" [O.tval (O.v x)]

@@ -149,24 +149,24 @@ joinRows x b = case b of
     True | x > 0 -> Nothing
     _ -> Just (x - 1)
 
--- A source constructor with an ordinary Int field and a generalized field
--- exercises the polymorphic payload emitter at two distinct instantiations.
+-- Both pair fields share one monomorphic root. Its fields remain lazy even
+-- after the condition selects the constructor.
 data Packet a = Packet Int (Maybe a)
 
-payload :: Int -> (Packet Bool, Packet Int)
+payload :: Int -> (Packet Int, Packet Int)
 payload x =
-    let p :: Packet a
+    let p :: Packet Int
         p = if x > 0 then Packet (x + 1) Nothing else Packet 0 Nothing
     in (p, p)
 
-payloadCall :: Int -> (Packet Bool, Packet Int)
+payloadCall :: Int -> (Packet Int, Packet Int)
 payloadCall x =
-    let p :: Packet a
+    let p :: Packet Int
         p = if x > 0 then Packet (work (x + 1)) Nothing else Packet 0 Nothing
     in (p, p)
 
-payloadWork :: Int -> Int -> (Packet Bool, Packet Int)
+payloadWork :: Int -> Int -> (Packet Int, Packet Int)
 payloadWork x y =
-    let p :: Packet a
+    let p :: Packet Int
         p = if x > 0 then Packet (work (x + y)) Nothing else Packet 0 Nothing
     in (p, p)

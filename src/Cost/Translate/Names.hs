@@ -2,24 +2,58 @@ module Cost.Translate.Names
     ( generatedName
     , demandHelperName
     , sourceConstructor
+    , reservedNames
+    , simpleIdentifier
     ) where
 
+import Cost.Translate.Datatypes.BuiltinDemand (builtinDemandSupport)
+import Cost.Translate.Datatypes.CharSupport (charSupport)
+import Cost.Translate.Datatypes.DemandSupport (generationSupport)
+import Cost.Translate.Foldable (foldableSupport)
+import Cost.Translate.Kinds.Support (kindDeclarations)
+import Cost.Translate.Output qualified as O
+import Cost.Translate.Validation (scalarSupport)
 import Data.Char (isAlpha, isAlphaNum, ord)
-import GHC.Types.Name (Name, getOccString)
+import Data.Set qualified as Set
+import GHC.Types.Name (Name, getOccString, nameNameSpace)
+import GHC.Types.Name.Occurrence (NameSpace, OccName, mkOccName, varName)
 
 generatedName :: String -> Name -> String
-generatedName suffix name = case getOccString name of
-    "Foldable" | suffix == "T" -> "FoldableRepresentation"
-    s | simpleIdentifier s -> s ++ suffix
-    s ->
-        (if suffix == "M" then "operator" else "Constructor")
-            ++ suffix
-            ++ encode s
+generatedName suffix name = avoidReserved namespace raw
+    where
+        namespace = if suffix == "M" then varName else nameNameSpace name
+        occurrence = getOccString name
+        raw
+            | simpleIdentifier occurrence = occurrence ++ suffix
+            | otherwise =
+                (if suffix == "M" then "operator" else "Constructor")
+                    ++ suffix
+                    ++ encode occurrence
 
 demandHelperName :: String -> Name -> String
-demandHelperName prefix name = case getOccString name of
-    s | simpleIdentifier s -> prefix ++ s ++ "Demand"
-    s -> prefix ++ "Operator" ++ encode s
+demandHelperName prefix name = avoidReserved varName raw
+    where
+        occurrence = getOccString name
+        raw
+            | simpleIdentifier occurrence = prefix ++ occurrence ++ "Demand"
+            | otherwise = prefix ++ "Operator" ++ encode occurrence
+
+avoidReserved :: NameSpace -> String -> String
+avoidReserved namespace name
+    | mkOccName namespace name `Set.member` reservedNames =
+        avoidReserved namespace (name ++ "'")
+    | otherwise = name
+
+reservedNames :: Set.Set OccName
+reservedNames =
+    O.declaredNames
+        ( scalarSupport
+            ++ foldableSupport
+            ++ generationSupport True
+            ++ charSupport
+            ++ builtinDemandSupport
+            ++ kindDeclarations []
+        )
 
 encode :: String -> String
 encode = concatMap (("_" ++) . show . ord)

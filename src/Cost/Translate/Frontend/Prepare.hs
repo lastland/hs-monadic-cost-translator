@@ -1,15 +1,14 @@
 module Cost.Translate.Frontend.Prepare (generate) where
 
 import Control.Monad.IO.Class (liftIO)
-import Cost.AcceptedSource (AcceptedSource, acceptedSummary)
 import Cost.Translate.Callable (expressions)
-import Cost.Translate.Datatypes (checkConversionExports)
+import Cost.Translate.Datatypes.Assembly (checkConversionExports)
+import Cost.Translate.Datatypes.CharSupport (needsChar)
 import Cost.Translate.Diagnostic (Diagnostic (..))
 import Cost.Translate.Frontend.Expression.Evidence
 import Cost.Translate.Frontend.Gates
 import Cost.Translate.Frontend.Module (emitModule)
 import Cost.Translate.Frontend.Prune (pruneLocals)
-import Cost.Translate.Frontend.Strict (strictWhnfBindings)
 import Cost.Translate.Frontend.Syntax (collect)
 import Cost.Translate.Pretty (prettyModule)
 import Cost.Translate.Typed qualified as Typed
@@ -18,19 +17,17 @@ import Data.Bifunctor (first)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import GHC
-import GHC.Core.Type (splitTyConApp_maybe)
 import GHC.Driver.Session (xopt)
+import GHC.Hs.Syn.Type (hsExprType)
 import GHC.LanguageExtensions.Type qualified as Extension
 import GHC.Paths (libdir)
-import GHC.Types.Name (getOccString)
+import GHC.Types.Name (nameOccName)
+import GHC.Types.Name.Occurrence (OccName)
 import GHC.Types.Var (isId, varName)
 import GHC.Unit.Module.ModGuts (mg_binds)
 import System.FilePath (takeDirectory)
 
-generate ::
-    FilePath ->
-    String ->
-    IO (Either Diagnostic (String, AcceptedSource), String)
+generate :: FilePath -> String -> IO (Either Diagnostic String, String)
 generate file targetModule = runGhc (Just libdir) $ do
     flags <- getSessionDynFlags
     _ <-
@@ -45,10 +42,8 @@ generate file targetModule = runGhc (Just libdir) $ do
     graph <- depanal [] False
     case mgModSummaries graph of
         [summary] -> do
-            session <- getSession
-            (accepted, receipt) <- acceptedSummary session summary
-            (result, logs) <- generateChecked file targetModule flags accepted
-            pure (fmap (,receipt) result, logs)
+            parsed <- parseModule summary
+            generateChecked file targetModule flags parsed
         _ -> pure (sourceFailure file ": expected one source module")
 
 generateChecked ::
@@ -67,11 +62,16 @@ generateChecked file target flags parsed = do
             let source = expressions group
                 typed = collect (tm_typechecked_source checked)
             cores <- liftIO (Typed.expressionCores session checked source typed)
-            pure (checkedExpressions checked source typed cores)
+            pure (checkedExpressions cores)
         Nothing -> pure (ExpressionEvidence Map.empty Map.empty)
-    strictValues <- liftIO (strictWhnfBindings session checked)
+    preludeModule <- findModule (mkModuleName "Prelude") Nothing
+    preludeInfo <- getModuleInfo preludeModule
+    exports <- case preludeInfo of
+        Nothing -> fail "Prelude export information is unavailable"
+        Just info -> pure (Set.fromList (map nameOccName (modInfoExports info)))
     pure $
         renderChecked
+            exports
             file
             target
             flags
@@ -79,9 +79,9 @@ generateChecked file target flags parsed = do
             checked
             desugared
             evidence
-            strictValues
 
 renderChecked ::
+    Set.Set OccName ->
     FilePath ->
     String ->
     DynFlags ->
@@ -89,34 +89,38 @@ renderChecked ::
     TypecheckedModule ->
     DesugaredModule ->
     ExpressionEvidence ->
-    Set.Set Name ->
     (Either Diagnostic String, String)
-renderChecked file target flags summary checked desugared evidence strict =
+renderChecked exports file target flags summary checked core evidence =
     case tm_renamed_source checked of
         Just (group, imports, _, _, _) ->
             let info = tm_checked_module_info checked
                 datatypes = [t | ATyCon t <- modInfoTyThings info]
-                emit =
+                emit source =
                     emitModule
-                        strict
+                        ( needsChar
+                            datatypes
+                            (sourceTypes inferred checked source)
+                        )
+                        exports
                         target
                         (moduleNameString (moduleName (ms_mod summary)))
                         (xopt Extension.MagicHash (ms_hspp_opts summary))
                         datatypes
-                        (bindingTypes checked)
-                        (literalTypes checked)
+                        inferred
                         evidence
-                        (Typed.functionTypes checked)
+                        source
                 (original, logs) = emit group
-                result = checkedPrunedEmission strict group emit original
+                result = checkedPrunedEmission group emit original
                 validation = do
                     checkSourceExtensions file summary
                     mapM_ checkImport imports
                     mapM_ checkDeclaration sourceDeclarations
+                    checkLocalValueBindings inferred group
+                    checkFailureApplications group
                     checkConversionExports
                         (modInfoExports info)
                         datatypes
-                    validateComparisons (mg_binds (coreModule desugared))
+                    validateComparisons (mg_binds (coreModule core))
                 sourceDeclarations = hsmodDecls (unLoc (parsedSource checked))
                 render (ast, sections, extensions) =
                     prettyModule flags extensions ast sections
@@ -124,18 +128,19 @@ renderChecked file target flags summary checked desugared evidence strict =
                 , logs
                 )
         Nothing -> sourceFailure file ": GHC did not retain renamed source"
+    where
+        inferred = bindingTypes checked
 
 sourceFailure :: FilePath -> String -> (Either Diagnostic a, String)
 sourceFailure file message = (Left (UnsupportedSource (file ++ message)), "")
 
 checkedPrunedEmission ::
-    Set.Set Name ->
     HsGroup GhcRn ->
     (HsGroup GhcRn -> (Either String a, String)) ->
     Either String a ->
     Either String a
-checkedPrunedEmission strictValues group emit original =
-    let pruned = pruneLocals strictValues group
+checkedPrunedEmission group emit original =
+    let pruned = pruneLocals group
         changed =
             length (collect pruned :: [LHsBind GhcRn])
                 /= length (collect group :: [LHsBind GhcRn])
@@ -153,18 +158,19 @@ bindingTypes checked =
             , isId i
             ]
 
-literalTypes :: TypecheckedModule -> Map.Map Typed.SourceKey String
-literalTypes checked =
-    Map.mapMaybe unique $
-        Map.fromListWith
-            (++)
-            [ (Typed.sourceKey (getLocA expression), [name])
-            | expression@(L _ (HsOverLit _ literal)) <-
+sourceTypes ::
+    Map.Map Name Type -> TypecheckedModule -> HsGroup GhcRn -> [Type]
+sourceTypes inferred checked group =
+    Map.elems (Map.restrictKeys inferred names)
+        ++ [ hsExprType (unLoc expression)
+           | expression <-
                 collect (tm_typechecked_source checked) :: [LHsExpr GhcTc]
-            , Just (tc, []) <- [splitTyConApp_maybe (overLitType literal)]
-            , let name = getOccString tc
-            , name `elem` ["Int", "Integer", "Float", "Double"]
-            ]
+           , Typed.sourceKey (getLocA expression) `Set.member` sites
+           ]
     where
-        unique [name] = Just name
-        unique _ = Nothing
+        names = Set.fromList (collect group)
+        sites =
+            Set.fromList
+                [ Typed.sourceKey (getLocA expression)
+                | expression <- collect group :: [LHsExpr GhcRn]
+                ]

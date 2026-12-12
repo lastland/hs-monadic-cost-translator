@@ -12,12 +12,11 @@ module ReferenceRunner
 
 import Control.Exception (IOException, catch, throwIO, try, bracket_)
 import Control.Monad (forM, forM_, unless, when, void)
-import AcceptedOptionsChecks (checkAcceptedOptions)
-import Cost.Publication (stageAndTranslate)
+import Cost.Translate (translateFile)
 import Data.List (isInfixOf, isPrefixOf)
 import Data.Maybe (fromMaybe)
 import GeneratedConstruction (checkGeneratedConstruction, checkGeneratedConstructionWithOrigin)
-import GeneratedFunctions (checkAcceptedFunctions)
+import GeneratedFunctions (checkTopLevelFunctions)
 import GHC.Settings.Config (cProjectVersion)
 import Paths_cost_translate (getDataFileName)
 import ReferenceFailure (fatalSetupFailure, ExternalDiagnostic(..), externalFailure, checkProcessCrash)
@@ -72,15 +71,18 @@ runReferenceCase environment (label, sources) = forM sources $ \fixture -> do
     retainReferenceFailure root $ do
         let generated = root </> "generated"
             reference = root </> "reference"
+            stagedSource = generated </> "Example.hs"
+            stagedPaths = stagedSource :
+                [generated </> takeFileName fixture | takeFileName fixture /= "Example.hs"]
+            generatedOutput = generated </> "Generated.hs"
         forM_ [generated, reference] $ \sandbox -> do
             createDirectoryIfMissing True sandbox
-            when (sandbox == reference) (stageSource fixture sandbox)
+            stageSource fixture sandbox
             copyCase (label </> "Case.hs") (sandbox </> "Case.hs")
-        source <- fixturePath fixture
-        result <- stageAndTranslate source (generated </> "Generated.hs")
-        publication <- either (externalFailure TranslationDiagnostic (label ++ ": translation failed:")) pure result
-        checkAcceptedFunctions publication (generated </> "Generated.hs")
-        checkGeneratedConstructionWithOrigin publication (generated </> "Generated.hs")
+        result <- translateFile stagedSource generatedOutput
+        either (externalFailure TranslationDiagnostic (label ++ ": translation failed:")) pure result
+        checkTopLevelFunctions stagedSource generatedOutput
+        checkGeneratedConstructionWithOrigin stagedPaths generatedOutput
         copyCase (label </> "Reference.hs") (reference </> "Generated.hs")
         actual <- buildObserver environment generated
         expected <- buildObserver environment reference
@@ -188,17 +190,17 @@ checkPublicationGuard environment = checkPublicationGuardFor environment "identi
 
 checkPublicationGuardFor :: ReferenceEnvironment -> String -> String -> FilePath -> [String] -> IO ()
 checkPublicationGuardFor environment selector label specimen =
-    checkPublicationGuardUsing environment selector label specimen "PublishMissing.sh" []
+    checkPublicationGuardUsing environment selector label specimen []
 
-checkPublicationGuardUsing :: ReferenceEnvironment -> String -> String -> FilePath -> String -> [(String, String)] -> [String] -> IO ()
-checkPublicationGuardUsing environment selector label specimen wrapperName extraEnvironment expected = do
+checkPublicationGuardUsing :: ReferenceEnvironment -> String -> String -> FilePath -> [(String, String)] -> [String] -> IO ()
+checkPublicationGuardUsing environment selector label specimen extraEnvironment expected = do
     root <- createTempDirectory (environmentRoot environment) (label ++ "-lifecycle-")
     let commands = root </> "commands"
         wrapper = commands </> "ghc"
         marker = root </> "mutation.log"
     createDirectoryIfMissing True commands
     realGhc <- findExecutable "ghc" >>= maybe (fail "lifecycle specimen requires ghc") pure
-    wrapperSource <- getDataFileName ("test" </> "generated-functions" </> wrapperName)
+    wrapperSource <- getDataFileName ("test" </> "generated-functions" </> "PublishMissing.sh")
     replacement <- getDataFileName ("test" </> specimen)
     copyFile wrapperSource wrapper
     permissions <- getPermissions wrapper
@@ -241,8 +243,8 @@ checkPublicationGuardUsing environment selector label specimen wrapperName extra
 
 checkSourceScopeLifecycle :: ReferenceEnvironment -> IO ()
 checkSourceScopeLifecycle environment = do
-    checkAcceptedOptions
     checkPackageEnvironmentLifecycle environment
+    checkStandaloneCPP
     artifacts <- runReferenceCase environment ("source-map", ["test/cases/source-map/Example.hs"])
     forM_ artifacts $ \artifact -> do
         result <- try (checkGeneratedConstruction (generatedDirectory artifact </> "Generated.hs"))
@@ -262,17 +264,10 @@ checkSourceScopeLifecycle environment = do
          "ordinary originating-source term reference Example.zero" :
          [ "Generated.hs:" ++ show line ++ ":"
          | line <- [10, 13, 16, 19, 25, 28, 31, 37, 43, 46, 49, 58, 61, 67, 73 :: Int] ])
-    forM_ [("snapshot", "accepted origin snapshot mismatch"),
-           ("options", "accepted origin snapshot mismatch"),
-           ("path", "origin loaded from an unrecorded path")] $ \(mutation, diagnostic) ->
-        checkPublicationGuardUsing environment "source-map" ("origin-" ++ mutation)
-            ("generated-construction" </> "OriginTermPublication.hs")
-            "PublishOriginMutation.sh" [("ORIGIN_SPECIMEN_MUTATION", mutation)] [diagnostic]
     helper <- getDataFileName ("test" </> "generated-construction" </> "OriginHelper.hs")
     checkPublicationGuardUsing environment "source-map" "origin-helper"
         ("generated-construction" </> "OriginHelperPublication.hs")
-        "PublishOriginMutation.sh"
-        [("ORIGIN_SPECIMEN_MUTATION", "helper"), ("ORIGIN_SPECIMEN_HELPER", helper)]
+        [("FUNCTION_SPECIMEN_HELPER", helper)]
         ["Generated.hs:14:", "OriginHelper.hs:10:", "GHC.Internal.Base.map",
          "OriginHelper.hs:13:", "Memorist.Base.Thunk.tval",
          "OriginHelper.hs:16:", "OriginHelper.hs:19:",
@@ -280,8 +275,6 @@ checkSourceScopeLifecycle environment = do
          "ordinary originating-source term reference Example.partial",
          "OriginHelper.hs:22:", "OriginHelper.hs:25:", "OriginHelper.hs:31:",
          "OriginHelper.hs:37:", "OriginHelper.hs:43:"]
-    checkChangedInclude environment
-    checkAcceptedCPP environment
     checkPublicationGuardFor environment "source-map" "origin-section"
         ("generated-construction" </> "OriginSectionPublication.hs")
         ["Generated.hs:13:", "Generated.hs:16:", "colliding-origin-section.hs:100:",
@@ -310,83 +303,16 @@ checkPackageEnvironmentLifecycle environment = do
         (maybe (unsetEnv "GHC_ENVIRONMENT") (setEnv "GHC_ENVIRONMENT") previous) $
         void (runReferenceCase environment ("source-map", ["test/cases/source-map/Example.hs"]))
 
-checkChangedInclude :: ReferenceEnvironment -> IO ()
-checkChangedInclude environment = do
-    root <- createTempDirectory (environmentRoot environment) "origin-include-"
-    let wrapper = root </> "ghc"
-        marker = root </> "mutation.log"
-        header = root </> "include.h"
-        fixture = root </> "OriginCPP.hs"
-    template <- getDataFileName "test/generated-construction/OriginCPP.hs" >>= readFile
-    let original = unlines [if line == "#include \"ORIGIN_INCLUDE\""
-            then "#include " ++ show header else line | line <- lines template]
-    writeFile fixture original
-    writeFile header "#define IDENTITY(x) x\n"
-    realGhc <- findExecutable "ghc" >>= maybe (fail "include control requires GHC") pure
-    wrapperSource <- getDataFileName "test/generated-functions/PublishOriginMutation.sh"
-    copyFile wrapperSource wrapper
-    permissions <- getPermissions wrapper
-    setPermissions wrapper permissions { executable = True }
-    previous <- getEnvironment
-    let injected =
-            [("PATH", root ++ ":" ++ fromMaybe "" (lookup "PATH" previous)),
-             ("FUNCTION_SPECIMEN_GHC", realGhc), ("FUNCTION_SPECIMEN_LOG", marker),
-             ("ORIGIN_SPECIMEN_MUTATION", "include"), ("ORIGIN_SPECIMEN_INCLUDE", header)]
-        restore (key, _) = maybe (unsetEnv key) (setEnv key) (lookup key previous)
-    result <- bracket_ (mapM_ (uncurry setEnv) injected) (mapM_ restore injected) $
-        try (runReferenceCase environment ("source-map", [fixture]))
+checkStandaloneCPP :: IO ()
+checkStandaloneCPP = do
+    source <- getDataFileName "test/generated-construction/StandaloneCPP.hs"
+    result <- try (checkGeneratedConstruction source)
     case result of
         Left (err :: IOException) ->
-            unless ("accepted origin snapshot mismatch: frontend buffer" `isInfixOf` ioeGetErrorString err)
-                (fail ("changed include rejected for the wrong reason: " ++ show err))
-        Right _ -> fail "changed CPP inputs must not inherit original-source authority"
-    candidate <- readFile marker
-    sandbox <- case lines candidate of
-        [path] -> pure (takeDirectory (takeDirectory path))
-        _ -> fail "include control did not typecheck exactly one real candidate"
-    staged <- readFile (sandbox </> "Example.hs")
-    headerAfter <- readFile header
-    compiled <- doesFileExist (sandbox </> "compile.log")
-    unless (original == staged && headerAfter == "#define IDENTITY(x) 0\n" && not compiled)
-        (fail "changed-include control must preserve raw source bytes and stop before callers")
-    strict <- try (checkGeneratedConstruction (sandbox </> "Generated.hs"))
-    case strict of
-        Left (err :: IOException) ->
-            unless ("preprocessed source" `isInfixOf` ioeGetErrorString err)
+            unless ((source ++ ": unsupported construction compiler options: preprocessed source") `isInfixOf`
+                    ioeGetErrorString err)
                 (fail ("construction CPP boundary rejected for the wrong reason: " ++ show err))
         Right () -> fail "construction checking must not accept preprocessed home sources"
-
-checkAcceptedCPP :: ReferenceEnvironment -> IO ()
-checkAcceptedCPP environment = do
-    root <- createTempDirectory (environmentRoot environment) "accepted-cpp-"
-    let header = root </> "include.h"
-        included = root </> "IncludedCPP.hs"
-        identity = root </> "IdentityCPP.hs"
-    writeFile header "#define IDENTITY(x) x\n"
-    writeFile included (unlines
-        ["{-# LANGUAGE CPP #-}", "module Example where",
-         "#include " ++ show header, "f :: a -> a", "f x = IDENTITY(x)"])
-    writeFile identity (unlines
-        ["{-# LANGUAGE CPP #-}", "module Example where",
-         "#define IDENTITY(x) x", "#define HIDDEN hidden",
-         "f :: a -> a", "f x = IDENTITY(x)",
-         "HIDDEN :: a -> a", "HIDDEN x = x",
-         "(%%) :: a -> b -> a", "x %% y = x"])
-    artifacts <- runReferenceCase environment ("identity", [included])
-    pureArtifacts <- runReferenceCase environment ("identity", [identity])
-    checkSourceOptimizations environment (artifacts ++ pureArtifacts)
-    let pureOutput = root </> "PureGenerated.hs"
-    purePublication <- stageAndTranslate identity pureOutput >>= either fail pure
-    writeFile (root </> "Example.hs") "module Example where\n"
-    writeFile pureOutput "module PureGenerated where\n"
-    missing <- try (checkAcceptedFunctions purePublication pureOutput)
-    case missing of
-        Left (err :: IOException) ->
-            unless (all (`isInfixOf` ioeGetErrorString err)
-                    ["binding fM", "binding hiddenM", "binding operatorM_37_37"])
-                (fail ("accepted CPP syntax lost original obligations: " ++ show err))
-        Right () -> fail "accepted CPP syntax must retain hidden and operator obligations"
-    putStrLn "PASS: pure accepted CPP / actual parsed syntax, hidden/operator obligations / independent O0/O2 references"
 
 -- These are infrastructure specimens, not translator correctness evidence.
 -- They deliberately inject known mistakes and must be rejected by the same

@@ -142,9 +142,9 @@ job runs compiler preflight and `sh scripts/validate.sh`, then checks the
 committed `examples/*M.hs` translations against fresh generator output.
 
 Two independent Stack runs build the [pinned `hs-pbt/` submodule](runtime.md).
-One runs passing handwritten references plus infrastructure checks; the other
-runs all four integration suites. To reproduce them locally after setting up the
-runtime:
+One runs passing handwritten references, infrastructure checks, and
+grammar-based property tests (`grammar-properties`); the other runs the
+integration suites. To reproduce them locally after setting up the runtime:
 
 ```sh
 sh scripts/stack-test.sh

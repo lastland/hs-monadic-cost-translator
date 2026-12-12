@@ -2,23 +2,20 @@
 
 ## Goal and execution contract
 
-Eliminate example-driven special cases, ad-hoc patches, hardcoded runtime-example
-dependencies, and test-harness leakage from `src/`. Replace them with clean,
+Eliminate example-driven special cases, ad-hoc patches, brittle GHC-internal
+workarounds, and test-harness leakage from `src/`. Replace them with clean,
 general translation rules verified through strict public-seam TDD.
 
-Implement this specification phase by phase, regenerate the examples, validate
-each phase, and repeat independent full-branch reviews until the final tested
-commit passes both Spec and Standards review with no unresolved actionable
-findings.
+All architectural and scope choices are settled in this specification. Implement
+it phase by phase, regenerate the examples, validate each phase, and repeat
+independent full-branch reviews until the final tested commit passes both Spec
+and Standards review with no unresolved actionable findings.
 
 Use established software-engineering practice and evidence from the
-implementation, tests, and small compiled experiments to settle implementation
-details. Prefer the simplest general solution that satisfies the requirements.
-Several phases below include explicit **design gates** where removing special
-cases changes supported-library boundaries or polymorphic-sharing architecture.
-Before coding past a design gate, prototype and verify each competing option
-end-to-end (parses, typechecks against `MemoristANT`, and preserves intended
-semantics), then ask the user with the competing choices, evidence, and your
+implementation, tests, and small compiled experiments to settle remaining
+implementation details. Prefer the simplest general solution that satisfies the
+requirements. If an unexpected blocker or genuine ambiguity arises that evidence
+cannot settle, ask the user with competing verified options and a
 recommendation. Continue independent work while awaiting that decision. An
 unresolved choice or unavailable required check is a blocker, not completion.
 
@@ -38,29 +35,46 @@ conversation is not required.
   `sh scripts/stack-test.sh --stack-yaml integration/stack.yaml cost-translate-integration`
   before changing behavior, or reuse verified baseline logs if available.
 
-## Architectural boundary: what is genuinely runtime-imposed
+## Settled architectural decisions
 
-Only the public interface of the pinned `MemoristANT` submodule (`hs-pbt/`) is
-an external contract:
-
-- Core monad and thunks (`Memorist.Memorist`): `Th`, `MemoristM`, `lazy`,
-  `force`, `tick`, `Repr`, `Demand`, `LBoundDemand`, `DemandArb`, `ReprDemand`,
-  `ReprDemandArb`, `MaybeT`/`MaybeD`, `PairT`/`PairD`, and built-in instances
-  for `()`, `Bool`, `Int`, `Integer`, `Float`, `Double` (note: `hs-pbt` omits
-  `Char`).
-- List representation (`Memorist.Data.List`): `ListT`, `ListD`, and their
-  instances.
-
-Everything outside that boundary — especially importing `Memorist.Example.List`,
-hardcoding test fixture filenames in `src/`, single-identifier collision
-patches, single-type dictionary bypasses, narrow syntactic shape matchers, and
-post-hoc AST-layout rewriters — is translator-side special-casing and is in
-scope for removal or principled replacement.
+1. **Test-harness boundary (Phase 1):** Remove all test-only attestation and
+   fixture staging (`AcceptedOptions.hs`, `AcceptedSource.hs`, `Publication`,
+   `stageAndTranslate` / `"Example.hs"`, `verifyOrigin`, `publicationSyntax`)
+   from `src/` completely, and sever `test-suite cost-translate-test` from
+   `cost-translate:translator-internal`.
+2. **Built-in library & container boundary (ADR 0003 — kept as-is for now):**
+   Retain the documented ADR 0003 higher-order `Prelude` library boundary
+   (`head`, `tail`, `filter`, `map`, `zipWith` -> `Memorist.Example.List`;
+   `Data.Foldable.{foldr, foldl, concatMap}` -> `FoldableT`; `[]`, `Maybe`,
+   boxed 2-tuples `(,)`, scalars, 16 binary scalar operators, unary `NegApp`,
+   and `(.)`). Do **not** expand scope to general higher-order function
+   translation or N-tuples (`n >= 3`) in this work. Apply Phase 2's cleanups
+   around this boundary: remove dead `Resolve.hs` entries, match all built-ins
+   by resolved GHC identity (ADR 0002), emit support blocks only on demand, and
+   replace single-name collision hacks with general name hygiene.
+3. **Local value sharing (Option 4A — monomorphic `M.lazy` only):**
+   Support monomorphic local value sharing (`let x = e` -> `x <- M.lazy (emit
+   e)`), including locals whose types reference outer in-scope type variables.
+   Cleanly reject locally polymorphic or constrained zero-arity local value
+   bindings (`not (null vars) || not (null predicates)`) with a source-located
+   diagnostic. Delete all of `src/Cost/Translate/Sharing/*`,
+   `src/Cost/Translate/Specialize/*`, and
+   `src/Cost/Translate/Frontend/Polymorphic.hs`.
+4. **Layout & readability heuristics (Option 5B — delete brittle hacks, keep
+   clean readability passes):** Delete `matchInlineableShortBind`,
+   `Evidence.hs`'s GHC-internal Core-wrapper/unit certification, `Strict.hs`'s
+   Core WHNF heuristic, the hardcoded `exhaustive` string table, and
+   `withMatchThunk`'s fragile `scopedAnnotation` heuristic. Keep clean, general
+   readability passes (`Fallback.hs`, `soleRoute` backed by `TyCon`-derived
+   exhaustiveness, simple closed-scalar force reuse without Core-wrapper
+   matching, and applicative constructor emission) so existing `examples/*M.hs`
+   remain compact and readable. Shift tests from exact-AST assertions to
+   behavioral assertions.
 
 ## Required TDD and anti-special-case discipline
 
-Follow the `tdd` skill on every slice, with five rules designed specifically to
-prevent new special cases from creeping back in:
+Follow the `tdd` skill on every slice, with five rules designed to prevent new
+special cases from creeping back in:
 
 1. **Test only at the public seam.** After Phase 1, `test-suite
    cost-translate-test` must depend only on the public `cost-translate` library
@@ -72,19 +86,22 @@ prevent new special cases from creeping back in:
    claims to support:
    - Name hygiene: test collisions against *every* generated support and runtime
      name (`Foldable`, `Scalar`, `GeneratedDemand`, `RepOf`, `DemOf`, `ReprK`,
-     `DemandK`, `GeneratedK`, `ShapeK`, `SharingStep`, `List`, `Maybe`, `Pair`,
-     plus fresh identifiers), not just `Foldable`.
-   - Types and constraints: test multiple unrelated classes and types (`Num
-     Double`, `Fractional Float`, `Eq Char`, `Ord Bool`, user ADTs), not just
-     `Num Int`/`Num Integer`.
-   - Arity and syntax: test multiple arities (0, 1, 2, 3), multiple type
-     variables, non-trivial subexpressions (`n + 1`, `work n`, `error msg`)
-     rather than bare variables or literals, and randomized non-`Example`
-     module/file names.
+     `DemandK`, `GeneratedK`, `ShapeK`, `List`, `Maybe`, `Pair`, plus fresh
+     identifiers), not just `Foldable`.
+   - Types and constraints: test multiple unrelated classes and scalar types
+     (`Num Double`, `Fractional Float`, `Eq Char`, `Ord Bool`, user ADTs), not
+     just `Num Int`/`Num Integer`.
+   - Arity, expressions, and module names: test multiple arities (0, 1, 2, 3),
+     non-trivial subexpressions (`n + 1`, `work n`, `error msg`), and
+     non-`Example` module/file names.
+   - Diagnostic boundaries: test that locally polymorphic and constrained
+     zero-arity `let`/`where` bindings across multiple types/classes/arities are
+     rejected cleanly with source-located diagnostics, while monomorphic locals
+     referencing outer type variables still succeed and share one thunk.
 3. **Add grammar-based / property-based differential tests.** Add a QuickCheck
    generator (in `test/`) for small pure Haskell modules in the supported
-   subset (random module names, ADTs, `let`/`where`, polymorphic/constrained
-   bindings, guards, `case`, calls) that verifies through `translateFile`:
+   subset (random module names, ADTs, monomorphic `let`/`where`, guards,
+   `case`, calls) that verifies through `translateFile`:
    - GHC accepts the generated module (`ghc -fno-code`).
    - `abstract (value (eval1 m)) == pureValue` (value equivalence).
    - Call-by-need sharing and demand laws hold (forcing a shared local twice
@@ -97,7 +114,7 @@ prevent new special cases from creeping back in:
    introduces:
    - Test fixture names or test-only exports in `src/`.
    - Single-identifier collision patches (`"Foldable"`), single-type bypasses
-     (`intTy || integerTy`), or example-module imports (`Memorist.Example.List`).
+     (`intTy || integerTy`), or new hardcoded example hacks.
    - Arity-1, 1-tyvar, 1-equation, bare-variable, or literal-only recognizers
      not grounded in an explicit, documented language-subset boundary.
    - Duplicate built-in tables or spelling-only name checks (violating ADR 0002).
@@ -112,10 +129,7 @@ phase before moving on.
 
 ---
 
-### Phase 1: Remove test-only attestation and fixture staging from `src/` (Settled)
-
-This phase is already decided by the user: remove test-only attestation and
-staging from `src/` completely, and sever `test/` from `translator-internal`.
+### Phase 1: Remove test-only attestation and fixture staging from `src/`
 
 #### 1.1 Changes in `src/`
 
@@ -201,7 +215,7 @@ staging from `src/` completely, and sever `test/` from `translator-internal`.
 
 ---
 
-### Phase 2: Eliminate single-example patches, dead entries, unconditional boilerplate, and inconsistent identity matching (Settled)
+### Phase 2: Eliminate single-example patches, dead entries, unconditional boilerplate, and inconsistent identity matching
 
 #### 2.1 General name hygiene (remove `"Foldable"` patch and ad-hoc hiding lists)
 
@@ -209,10 +223,9 @@ staging from `src/` completely, and sever `test/` from `translator-internal`.
   `"Foldable" | suffix == "T" -> "FoldableRepresentation"`.
 - Replace it with a general collision-avoidance mechanism covering *all*
   generated support/runtime type, class, constructor, and value names (`Scalar`,
-  `FoldableT` if retained, `GeneratedDemand`, `RepOf`, `DemOf`, `ReprK`,
-  `DemandK`, `GeneratedK`, `ShapeK`, `SharingStep`, `ShareProject`, `ShareKeys`,
-  etc.) so user datatypes and bindings named after *any* support symbol compile
-  cleanly.
+  `FoldableT`, `GeneratedDemand`, `RepOf`, `DemOf`, `ReprK`, `DemandK`,
+  `GeneratedK`, `ShapeK`, etc.) so user datatypes and bindings named after *any*
+  support symbol compile cleanly.
 - Replace the hand-picked 9-name `isPreludeExport` hiding list
   (`src/Cost/Translate/Frontend/Sections.hs:118-130`) and the manual 31-name
   `fixedReservedNames` list (`src/Cost/Translate/Frontend/Allocation.hs:175-210`)
@@ -228,9 +241,10 @@ staging from `src/` completely, and sever `test/` from `translator-internal`.
   (`GHC.Internal.Base.foldr`, `GHC.Internal.List.foldl`,
   `GHC.Internal.List.concatMap`, all shadowed by `Data.Foldable` under
   `Prelude`-only imports).
-- Consolidate scattered, incompatible built-in identification into one registry
-  module that matches by resolved GHC identity (`Name`, `TyCon`, `Module` /
-  wired-in constants), eliminating:
+- Consolidate scattered, incompatible built-in identification into one central
+  registry module that matches by resolved GHC identity (`Name`, `TyCon`,
+  `Module` / wired-in constants), preserving the ADR 0003 supported-library
+  boundary while eliminating:
   - Unqualified occurrence-string matching in:
     - `src/Cost/Translate/Frontend/Signatures.hs:78-90` (11 typeclasses).
     - `src/Cost/Translate/Datatypes/Types.hs:50,74` (6 primitive types).
@@ -238,10 +252,11 @@ staging from `src/` completely, and sever `test/` from `translator-internal`.
     - `src/Cost/Translate/Frontend/Prepare.hs:166` (4 numeric literal types).
   - `"GHC."` module-name prefix matching in `src/Cost/Translate/Validation.hs:92-97`.
   - Duplicated scalar/container/class tables across `Validation.hs`,
-    `Datatypes/Types.hs`, `Datatypes/DemandSupport.hs`, `Frontend/Signatures.hs`,
-    and `Sharing/Specialization.hs`.
+    `Datatypes/Types.hs`, `Datatypes/DemandSupport.hs`, and
+    `Frontend/Signatures.hs`.
   - The assumption in `src/Cost/Translate/Datatypes/Types.hs:69` (`promotedName`)
-    that every non-local promoted constructor lives in `Prelude.`.
+    that every non-local promoted constructor lives in `Prelude.` (qualify from
+    the defining module or restrict cleanly by resolved identity).
 
 #### 2.3 On-demand support emission (no unconditional boilerplate or orphan `Char` spam)
 
@@ -249,203 +264,220 @@ staging from `src/` completely, and sever `test/` from `translator-internal`.
   `charSupport`, `generationSupport`, and `builtinDemandSupport` into every
   generated module (`src/Cost/Translate/Frontend/Sections.hs:38-41`,
   `src/Cost/Translate/Datatypes/Assembly.hs:37-46`).
-- Emit each support declaration block only when actually referenced by the
-  generated module's datatypes or translated bindings (so `examples/BasicM.hs`
-  contains no unused `FoldableT`, `GeneratedDemand`, `Memorist.Example.List`,
-  or orphan `Char` instances).
-- Check whether orphan `Char` instances (`src/Cost/Translate/Datatypes/CharSupport.hs`)
-  can be emitted only when `Char` appears in datatype conversions/demands, and
-  verify whether loading multiple generated modules together in GHCi works when
-  they do not use `Char`.
+- Emit each support block only when actually referenced by the generated
+  module's datatypes or translated bindings:
+  - `Scalar` only when `Scalar` appears in generated signatures.
+  - `FoldableT` (and `import qualified Memorist.Example.List as ML`) only when
+    `FoldableT` / `foldrT` / `foldlT` / `concatMapT` or `ML.*` is actually used.
+  - `GeneratedDemand` (`DemandSupport` + `BuiltinDemand`) only when the source
+    module declares `data` types (or references `GeneratedDemand`).
+  - Orphan `Char` instances (`src/Cost/Translate/Datatypes/CharSupport.hs`) only
+    when `Char` appears in generated datatype conversions/demands (so
+    non-`Char` generated modules can be loaded together cleanly in GHCi).
+- Verify that `examples/BasicM.hs` shrinks to just its translated bindings
+  without unused `FoldableT`, `GeneratedDemand`, `ML`, `L`, `QC`, or orphan
+  `Char` instances.
 
 #### 2.4 Uniform `error` and `undefined` handling
 
-- Replace the literal-string-only special case for `error` in
+- Replace the literal-`HsString`-only special case for `error` in
   `src/Cost/Translate/Frontend/Emit.hs:301-303` and the separate hardcoded
   `undefined` in `src/Cost/Translate/Frontend/Expression/Thunks.hs:76` with
-  uniform handling (for example, `error` forcing a `[Char]`/`ListT Char` thunk
-  and calling `M.abstract`, or an explicit, documented boundary if non-literal
-  `error` is intentionally unsupported — verify end-to-end before choosing).
+  uniform handling:
+  - `error msg` works for any `[Char]` expression (forcing the `L.ListT Char`
+    argument and passing `M.abstract` to `error`, or handling literal strings
+    as a direct case without rejecting non-literal `error msg`). Verify against
+    `test/GeneratedConstruction.hs` first: if `GeneratedConstruction` forbids
+    `M.abstract` in ordinary bodies, confirm whether `error` should support
+    string-literal / non-literal arguments via a small audited helper or keep
+    an explicit, clear diagnostic message explaining the limit.
+  - `undefined` resolves cleanly through the built-in registry instead of an
+    ad-hoc branch in `Thunks.hs`.
 
 ---
 
-### Phase 3: Eliminate `Memorist.Example.List` (`ML.*`) and bespoke `FoldableT` special cases (Design Gate)
+### Phase 3: Remove polymorphic/constrained local value sharing and helper specialization (Option 4A)
 
-#### Audit inventory to resolve
+Implement Option 4A: **monomorphic `M.lazy` local sharing only**, cleanly
+rejecting locally polymorphic and constrained zero-arity local value bindings.
 
-- `src/Cost/Translate/Frontend/Resolve.hs:30-53,85-100`: hardcodes `head`,
-  `tail`, `filter`, `map`, `zipWith` to `Memorist.Example.List` (`ML.*`) — an
-  example module in `hs-pbt`, not a standard library — and hardcodes `foldr`,
-  `foldl`, `concatMap` to bespoke `foldrT`, `foldlT`, `concatMapT`.
-- `src/Cost/Translate/Foldable.hs:8-90`: bespoke `FoldableT` class with only 3
-  methods (`foldrT`, `foldlT`, `concatMapT`) and 3 closed instances (`L.ListT`,
-  `M.MaybeT`, `M.PairT c`), with `concatMapDefault` secretly calling
-  `ML.appendM` while `(++)` is unsupported in source code.
-- `src/Cost/Translate/Frontend/Sections.hs:106`: hardcodes
-  `import qualified Memorist.Example.List as ML`.
-- `src/Cost/Translate/Primitive.hs:20-43` & `src/Cost/Translate/Callable.hs:23-29`:
-  closed 17-operator binary table + unary `NegApp` + hardcoded `(.)`.
-- Closed container limit (`[]`, `Maybe`, boxed 2-tuple `(,)` only — no 3-tuples
-  or `Either`) across `Datatypes/Types.hs`, `Datatypes/BuiltinDemand.hs`,
-  `Kinds.hs`, `ConstructorSites.hs`, `Match/Pattern.hs`, `Patterns.hs`,
-  `ModulePlan.hs`, and `Sharing/`.
+#### 3.1 Delete special-case modules in `src/`
 
-#### Required design gate
+Remove all 18 modules (and remove them from `cost-translate.cabal`):
+- `src/Cost/Translate/Sharing.hs` and all 13 modules in
+  `src/Cost/Translate/Sharing/`:
+  `Keys.hs`, `Native.hs`, `NativeSupport.hs`, `Paths.hs`, `Producer.hs`,
+  `Projection.hs`, `Reflected.hs`, `ReflectionTypes.hs`, `Residual.hs`,
+  `Schema.hs`, `Specialization.hs`, `Structural.hs`, `Support.hs`.
+- `src/Cost/Translate/Specialize.hs` and both modules in
+  `src/Cost/Translate/Specialize/`: `Analysis.hs`, `Selection.hs`.
+- `src/Cost/Translate/Frontend/Polymorphic.hs`.
 
-Because removing `Memorist.Example.List` and `FoldableT` changes ADR 0003,
-`README.md`, `examples/Lists.hs`, and reference cases, investigate and verify
-end-to-end implementable options before editing, then ask the user to choose.
-Candidate options to evaluate (verify each compiles and passes cost/value
-semantics):
+#### 3.2 Simplify local value lowering and surrounding modules in `src/`
 
-1. **Pure core boundary (no `ML.*`, no `FoldableT`):** Remove all
-   `Memorist.Example.List` bindings and `FoldableT` completely. Built-in support
-   covers only core runtime datatypes (`[]`, `Maybe`, tuples) and scalar
-   primitives; users define list/higher-order helpers in their source module
-   (just as they already do for `(++)`, `take`, `reverse`, `abs`, `not`).
-2. **Translator-owned library module (no `ML.*`):** Replace
-   `Memorist.Example.List` and ad-hoc `FoldableT` with a clean, self-contained
-   translated standard-prelude support mechanism (generated from pure Haskell
-   definitions by the translator itself or defined as an explicit library
-   contract, emitting only referenced helpers).
-3. **Tuple / container generalization decision:** Determine whether tuples should
-   generalize beyond boxed arity 2 (or stay explicitly documented at the
-   `MemoristANT` runtime boundary since `hs-pbt` only defines `PairT`/`PairD`).
+- **Uniform local value rule (`Frontend/Emit.hs`, `Frontend/LocalValues.hs`):**
+  - For every zero-arity local `FunBind` (`let x = e` / `where x = e`):
+    - Inspect its inferred type `ty` via `tcSplitSigmaTy ty` (yielding
+      `(vars, predicates, _)`).
+    - If `not (null vars) || not (null predicates)`, fail with a clear
+      source-located diagnostic (e.g., `"polymorphic or constrained local value
+      bindings are unsupported"`).
+    - Otherwise (including monomorphic bindings whose types mention *outer*
+      in-scope type variables, such as `foo :: a -> (a, a); foo x = let y =
+      keep x in (y, y)`), lower uniformly to `x <- M.lazy (emit e)` (plus
+      `M.force` + `Prelude.seq` if syntactically strict `let !x = e`).
+    - Check whether any existing non-polymorphic fixture writes an unannotated
+      `let x = []` that GHC generalizes to `forall a. [a]` even when used at
+      one concrete type; inspect actual `inferredBindings` and handle cleanly
+      without reintroducing ad-hoc heuristics.
+- **Clean up dead plumbing across `src/`:**
+  - `Frontend/Emit.hs`: replace the 7-way cascade (`nativeAlias`,
+    `constructorPayload`, `plannedSpecializations`, `phantomAllocation`,
+    `allocateShared`, `sharedAt`, `sharedAtBy`) with the single monomorphic
+    `M.lazy` path.
+  - `Frontend/LocalValues.hs`: delete `allocateSpecialized`,
+    `specializedAllocations`, `allocateSpecialization`, `specializedAllocation`,
+    `nativeAlias`, `allocateShared`, `sharedAllocation`, `bodyTypeRenamings`,
+    and factory-signature special-casing.
+  - `Frontend/Environment.hs` & `Frontend/Resolve.hs`: delete
+    `SpecializedThunks`, `resolveAt`, `reflectiveBindings`, `producerCalls`,
+    and `scopedTypeVariables` if unused.
+  - `Frontend/Module.hs` & `Frontend/ModulePlan.hs`: delete `specializeHelpers`,
+    `planProducers`, `emitProducer`, `specializedLocals`, `allocationScopes`,
+    `reflectedLocals`, and `workerNames`.
+  - `Frontend/NamePlan.hs` & `Frontend/Allocation.hs`: delete
+    `plannedSpecializations`, `plannedNativeSchemas`, `plannedAnchors`,
+    `plannedBodies`, and `assignSpecializations` (use the binding's local name
+    directly for `x <- M.lazy (...)` instead of redundant `yanchor <- M.lazy
+    ...; let y = yanchor`!).
+  - `Frontend/Sections.hs` & `Pretty.hs`: delete `sharingSupport`,
+    `nativeSharingSupport`, `nativeSchemaSupport`, `LiberalTypeSynonyms`,
+    `ImpredicativeTypes`, `TypeApplications`, `reflectionExtensions`, and
+    unused imports (`Reflection`, `NE`, `Char`, `Void`) that were only used by
+    reflected/native sharing.
+  - `Frontend/Signatures.hs`: delete `reflected` / `Reflection.Typeable` and
+    `factory` (`() -> ...`) parameters.
+  - `Typed.hs`: delete `FunctionType`, `AllocationScope`, `functionTypes`,
+    `extendAllocationScope`, `nameableType`, `nameableDeclaredGivens`,
+    `functionGivens`, `wrapperEvidence`, `checkedPredicates`,
+    `lexicalAbstractions`, `wrapperVariables` (retaining only expression type
+    recovery and `hasFreshAnnotationVariables` as still needed).
 
-After the user selects the boundary, implement it via public-seam TDD, update
-ADR 0003 / `README.md` / `CONTEXT.md` / `examples/`, and remove any obsolete
-built-in-replacement fixtures.
+#### 3.3 Update tests, examples, and documentation for Option 4A
 
----
-
-### Phase 4: Replace the 7-way local sharing cascade, `Producer.hs`, `Specialize/`, and single-example sharing patches with a unified design (Design Gate)
-
-#### Audit inventory to resolve
-
-Currently `src/Cost/Translate/Frontend/Emit.hs:195-265` cascades through **seven**
-overlapping, narrowly-gated local-value sharing paths, preceded by a 544-line
-1-tyvar helper specialization pass:
-
-1. `nativeAlias` (`src/Cost/Translate/Frontend/LocalValues.hs:288-298`): 1
-   unguarded RHS without locals when `nativeSharing` succeeds.
-2. `constructorPayload` (`src/Cost/Translate/Frontend/Polymorphic.hs:68-288`):
-   - Parallel `OriginalPayload` (kinds restricted to `Type` and `Type -> Type`
-     by `payloadKind`, lines 181–188) vs. bolted-on `CheckedPayload` (gated on
-     `nativeSharing == Right Nothing`).
-   - `planPayload` (lines 212–255) recognizes only `HsIf`, saturated vanilla
-     constructors, `ProducerCall`, and unary calls to `payloadFunction` (lines
-     273–287: external arity-1 functions of exact type `forall (a :: Type). a -> a`).
-   - Entire `src/Cost/Translate/Sharing/Producer.hs` (131 lines) +
-     `producerPayload` (`Polymorphic.hs:256-271`) + `LiberalTypeSynonyms`
-     trigger (`Sections.hs:70`) + worker plumbing (`Frontend/Module.hs:111-126`):
-     matches only a local 0-arg `x = f arg` with 1 lifted tyvar calling a
-     `NonRecursive` 1-equation top-level 1-arg constructor-only function whose
-     body has zero type annotations and whose non-generalized fields are
-     literally `HsVar formal`.
-   - Asymmetric unused-payload validation exception (`Polymorphic.hs:398-410`).
-3. `plannedSpecializations` (`src/Cost/Translate/Sharing/Specialization.hs` +
-   `src/Cost/Translate/Sharing/Residual.hs`):
-   - `Residual.hs:161-163`: hardcoded `Num Int` / `Num Integer` bypass without
-     checking `checkedGivens`.
-   - `Residual.hs:101-107`: `inferKey [[key]]` singleton exception for 1
-     constrained variable instantiated to 1 unnameable owner variable.
-   - `Specialization.hs:60-90`: `genericSharing` splits into two incompatible
-     algorithms for `length vars > 1` vs. `[variable]`.
-   - `Specialization.hs:146-160,248-272`: closed `Foldable` (`[]`/`Maybe`/`(,) _`)
-     and constructor (`datatypes ++ [maybeTyCon, listTyCon, tupleTyCon Boxed 2]`)
-     matchers.
-   - Silent `Left` collapse (`Residual.hs:115-117`: `fromRight Nothing`).
-4. `phantomAllocation` (`Frontend/Polymorphic.hs:113-171`) +
-   `phantomBranches` (`Sharing/Structural.hs:69-80`): bespoke `case` +
-   `mapThunk` retagging solely for phantom-parameter datatypes.
-5. `nativeSharing` (`Sharing/Native.hs`, `Schema.hs`, `Structural.hs`,
-   `NativeSupport.hs`): `Void.absurd` + `mapThunk` + per-slot `map<Rep><idx>`,
-   with `vacuousSharing` bypass (`Native.hs:83-88`), silent failure dropping
-   (`Schema.hs:65-80`), and hardcoded `ListView`/`MaybeView`/`PairView`.
-6. `sharedAt` (`Frontend/LocalValues.hs:352-384`, `Sharing/Support.hs`).
-7. `sharedAtBy` (`Sharing/Reflected.hs`, `Keys.hs`, `Projection.hs`,
-   `Paths.hs`): runtime `Typeable` reflection with closed 5-constructor
-   `SharingStep`, shortest-path heuristic, and `-1`/`-2` thunk-name delimiters.
-8. Pre-pass `src/Cost/Translate/Specialize/` (`Specialize.hs`, `Analysis.hs`,
-   `Selection.hs` — 544 lines): specializes only local helpers with **1**
-   constrained lifted tyvar and **1** distinct outside instantiation type (must
-   be scalar or bare outer tyvar), greedy non-backtracking order, plus a
-   dedicated singleton-recursive-group span-containment special case.
-
-#### Required design gate
-
-Replacing these passes is a core PL-architecture decision (and interacts with
-the 27 catalogued known failures in `test/ReferenceSelection.hs`). Before
-rewriting, build small compiled prototypes against `MemoristANT` to validate
-competing uniform designs end-to-end (at `-O0` and `-O2`), then present the
-options, evidence, and recommendation to the user. Evaluate:
-
-1. **Single uniform sharing mechanism** (or an explicit, minimal 2-tier model:
-   e.g., monomorphic `M.lazy` sharing + one uniform general mechanism for
-   polymorphic/constrained locals, with no syntactic payload/producer/phantom
-   special cases and no 1-tyvar helper specialization pass).
-2. **Explicit subset boundary for polymorphic/constrained local values**: where
-   a truly uniform type-safe encoding in `MemoristM` does not exist for a
-   polymorphic or dictionary-indexed construct, fail cleanly with a
-   source-located diagnostic rather than stacking syntactic heuristics.
-
-Every surviving sharing mechanism must pass triangulated tests across multiple
-type variables, multiple classes (`Num`, `Fractional`, `Eq`, `Ord`, `Integral`,
-etc.), multiple scalar/ADT types, arbitrary expressions, and randomized modules.
+- Update `test/Main.hs`, `cost-translate.cabal`, and `test/`:
+  - Remove `ProducerSharing` (`test/ProducerSharing.hs`) and
+    `CapturedKeySharing` (`test/CapturedKeySharing.hs` +
+    `test/captured-key-controls/`).
+  - Remove or convert the polymorphic/constrained local-value sharing reference
+    fixtures in `test/cases/` (and remove obsolete entries from
+    `test/ReferenceSelection.hs`'s `knownFailures` catalog). Add focused
+    diagnostic tests verifying that polymorphic and constrained local value
+    bindings across multiple classes/types/arities are rejected cleanly with
+    source locations, while monomorphic locals capturing outer type variables
+    (`examples/ThunkArguments.hs:53`, etc.) pass with full sharing.
+  - Update `examples/ThunkMatching.hs` (remove `localDictionaries` and
+    `localPolymorphic` or move them to negative diagnostic tests; note
+    top-level `shared` / `sharedEmpty` remain valid top-level monadic value
+    actions).
+  - Check `examples/ScopedAnnotations.hs` (`caseFactory` / `guardFactory` use
+    top-level `shared`, not local polymorphic values — verify they stay valid).
+  - Remove obsolete `RuntimePolymorphicSharingGate` references if no longer
+    relevant, or check whether `test/ReferencePolicy.hs` expects it.
+- Update `docs/adr/0004-explicit-thunks-and-limited-function-translation.md`,
+  `README.md`, `CONTEXT.md`, and `examples/README.md` to document monomorphic
+  local sharing directly as current behavior.
 
 ---
 
-### Phase 5: Strip example-driven AST-layout and micro-optimization heuristics (Verify Semantics / Scope Gate)
+### Phase 4: Strip brittle layout and GHC-internal heuristics while preserving clean example readability (Option 5B)
 
-#### Audit inventory to resolve
+Remove the genuinely brittle hacks while keeping clean, general readability
+passes so `examples/*M.hs` stay readable (expecting only 1 line to change in
+`examples/BatchedLazyM.hs:451` from dropping `matchInlineableShortBind`, beyond
+Phase 2's boilerplate reduction and Phase 3's cleaner `y <- M.lazy ...` local
+binds).
 
-Inspect each heuristic below and separate **pure AST-layout cosmetics** (remove
-outright and replace AST-shape tests with semantic tests) from **heuristics that
-affect observable ticks/forces/laziness** (replace with a clean general rule or
-confirm scope with the user):
+#### 4.1 Delete `matchInlineableShortBind`
 
-- `src/Cost/Translate/Frontend/Expression/Arguments.hs:99-125`:
-  `matchInlineableShortBind` — post-processes emitted `GhcPs` AST looking for a
-  2-statement `do { x <- M.lazy e; f ... x }` to rewrite into `M.lazy e >>= f`.
-  Pure layout cosmetic; remove and update `test/ConstructorLayoutChecks.hs` /
-  `test/GeneratedSyntax.hs` to check semantics rather than short-bind syntax.
-- `src/Cost/Translate/Frontend/Expression/Arguments.hs:80-93` (`fieldAction`):
-  pure-scalar argument hoisting out of saturated non-selector calls inside
-  constructor fields. Verify whether AnT/cost semantics require hoisting or
-  whether uniform field preparation suffices.
-- `src/Cost/Translate/Frontend/Expression/Evidence.hs` + `Scalar.hs` +
-  `Values.hs` + `Conditions.hs`: brittle GHC-internal `HsWrap (WpCompose
-  (WpEvApp ...) (WpTyApp ...))` and `[primUnit, ghcInternalUnit, bignumUnit]`
-  evidence certification, `strictTree`, `constantCondition`,
-  `emitBoolCondition`. Verify with compiled experiments what minimal general
-  rule preserves strict-scalar and short-circuit boolean cost semantics without
-  matching internal GHC typechecker wrapper trees.
-- `src/Cost/Translate/Frontend/Strict.hs` + `src/Cost/Translate/Frontend/Prune.hs`:
-  Core `exprIsHNF` + `WpEvLam` WHNF-avoidance heuristic for `let !x = ...` and
-  binding-count-based double emission (`Prepare.hs:137-142`). Verify whether
-  uniform strict-binding lowering (or a clean general rule) preserves semantics.
-- `src/Cost/Translate/Frontend/Patterns.hs:129-168,221-235` &
-  `Frontend/ModulePlan.hs:74`: `soleRoute` / `uniqueExit` / synthetic
-  `"match exit"` probe and hardcoded `exhaustive` table
-  (`[["L.NilT","L.ConsT"], ["M.NothingT","M.JustT"], ["False","True"]]` +
-  `"M.PairT"`). Derive constructor exhaustiveness generally from GHC's `TyCon`
-  (`tyConDataCons`) rather than a hardcoded string table, and confirm whether
-  `soleRoute` is required for cost/demand semantics or only cosmetics.
-- `src/Cost/Translate/Frontend/Match/Fallback.hs:16-59`: syntactic `HsVar` count
-  and narrow tail-inlining whitelist. Confirm whether uniform continuation
-  emission preserves cost/sharing semantics.
-- `src/Cost/Translate/Frontend/Emit.hs:323-327` + `Expression/Thunks.hs:119-133`:
-  `scopedAnnotation` `let`-alias special case in `withMatchThunk`. Check why
-  scoped type annotations needed it and handle scoped annotations uniformly.
-- `src/Cost/Translate/Frontend/NamePlan.hs:118-135`: `"Value"` operand-naming
-  suffix heuristic for bare variable arguments of `saturatedPrimitive`. Simplify
-  to uniform temporary naming.
+- Delete `matchInlineableShortBind` from
+  `src/Cost/Translate/Frontend/Expression/Arguments.hs:99-125` (the post-hoc
+  `GhcPs` AST rewriter for 2-statement `do { x <- M.lazy e; f ... x }`).
+- `classify` in `Arguments.hs:94-97` checks `blockFree` directly.
+- Update `test/ConstructorLayoutChecks.hs` and `test/PaperScalarChecks.hs` to
+  assert observable values, ticks, partial demands, and allocation scopes
+  instead of requiring `>>=` short-bind rewriting.
 
-When removing layout heuristics, update or remove implementation-coupled AST
-shape checks (`test/ConstructorLayoutChecks.hs`, `test/GeneratedSyntax.hs`,
-`test/PaperScalarChecks.hs`, `test/ConditionChecks.hs`) so they assert
-**observable values, ticks, partial demands, and sharing** rather than exact
-temporary names or statement layouts.
+#### 4.2 Remove GHC-internal wrapper certification in `Evidence.hs`
+
+- Replace `src/Cost/Translate/Frontend/Expression/Evidence.hs`'s 150 lines of
+  brittle GHC-internal matching (`literalType` matching `OverLitTc False` +
+  `HsWrap (WpCompose (WpEvApp (EvExpr (Core.Var d))) (WpTyApp actual))` +
+  `floatDataCon`/`doubleDataCon`, `knownDictionary` whitelisting
+  `[primUnit, ghcInternalUnit, bignumUnit]`, `dictionaryAliases`) with direct
+  type-based closed-scalar checks using `occurrenceTypes` and `closedScalar`
+  (sound because `Frontend/Gates.hs` rejects user typeclasses/instances and
+  `Validation.hs` validates scalar comparisons).
+- Keep clean, general closed-scalar force reuse in `Values.hs`/`Scalar.hs`/
+  `Conditions.hs` and short-circuit `&&`/`||` so `BasicM`, `InsertionSortM`,
+  `MergeSortM`, `NewtonRaphsonM`, `ListPatternMatchingM`, and `BatchedLazyM`
+  retain clean `if 0 < nValue` / `pure (xValue + xValue)` output without
+  allocating zero-cost literal thunks for closed scalars.
+- Remove any dead literal-type duplication (`Frontend/Prepare.hs:156-170` if
+  superseded by `occurrenceTypes` / the unified built-in registry).
+
+#### 4.3 Delete `Frontend/Strict.hs` (Core `exprIsHNF` / `WpEvLam` heuristic)
+
+- Delete `src/Cost/Translate/Frontend/Strict.hs` (and remove it from
+  `cost-translate.cabal`).
+- Simplify `Frontend/LocalValues.hs`, `Frontend/Prune.hs`, and
+  `Frontend/Prepare.hs`:
+  - Keep syntactic strict-binding detection (`SrcStrict` on `FunBind`) as a
+    tiny helper in `Frontend/Syntax.hs`.
+  - Lower every strict local `let !x = e` uniformly via `x <- M.lazy (emit e);
+    v <- M.force x; Prelude.seq v ...` (forcing a WHNF thunk does 0 ticks and
+    never diverges, so value and cost semantics are unchanged).
+  - Keep `Frontend/Prune.hs` for unused lazy local bindings only (never pruning
+    strict `let !x = e`), without running GHC Core `exprIsHNF` or inspecting
+    `WpEvLam` wrappers.
+
+#### 4.4 Replace hardcoded `exhaustive` constructor table with `TyCon`-derived exhaustiveness
+
+- Delete the hardcoded constructor-family table in
+  `src/Cost/Translate/Frontend/Patterns.hs:221-235` (`[["L.NilT","L.ConsT"],
+  ["M.NothingT","M.JustT"], ["False","True"]]`) and the hardcoded `"M.PairT"`
+  seed in `src/Cost/Translate/Frontend/ModulePlan.hs:74`.
+- Derive both `singleConstructors` and constructor-family exhaustiveness
+  uniformly from GHC's `TyCon` (`tyConDataCons`) for source datatypes and the
+  central built-in registry's runtime `TyCon`s (`listTyCon`, `maybeTyCon`,
+  `tupleTyCon Boxed 2`, `boolTyCon`, `unitTyCon`).
+- Keep `soleRoute` and `Fallback.hs` backed by this general `TyCon`-derived
+  exhaustiveness so `InsertionSortM`, `MergeSortM`, `ListPatternMatchingM`,
+  `BatchedLazyM`, and `ConstructorEquationsM` stay clean and flat.
+
+#### 4.5 Replace `withMatchThunk`'s fragile `scopedAnnotation` heuristic
+
+- Remove `scopedAnnotation` (`src/Cost/Translate/Frontend/Expression/Thunks.hs:119-133`)
+  and its special-case branch in `src/Cost/Translate/Frontend/Emit.hs:323-327`.
+- Replace it with a clean, general rule: whenever a `case` or pattern-guard
+  scrutinee carries an explicit type signature (`ExprWithTySig`), bind its
+  thunk in a `let` (or preserve its outer type without re-emitting inner
+  shadowable annotations), ensuring `examples/ScopedAnnotations.hs` and
+  arbitrary shadowed `forall` scopes typecheck without fragile `RdrName`
+  scanning.
+
+#### 4.6 Add grammar-based QuickCheck differential tests
+
+- Add a dedicated test module in `test/` (registered in `test/Main.hs`) that
+  generates random small pure Haskell modules in the supported subset (random
+  module names, ADTs, monomorphic `let`/`where`, guards, `case`, calls,
+  primitives), translates them through `Cost.Translate.translateFile`, compiles
+  them against `MemoristANT`, and checks value equivalence, entry ticks,
+  partial-demand laziness, and local thunk sharing.
+- Ensure `test/ConstructorLayoutChecks.hs`, `test/PaperScalarChecks.hs`, and
+  `test/ConditionChecks.hs` verify behavioral guarantees (values, costs,
+  sharing, force counts where semantically meaningful) without brittle
+  implementation-coupled AST patterns.
 
 ---
 
@@ -472,8 +504,8 @@ human-facing description reflects the new current behavior directly (no
 changelogs or history logs in READMEs).
 
 Compare known-failure results case-by-case against the recorded baseline (not
-just counts), and report baseline failures separately from any intentional scope
-changes or regressions.
+just counts), and report baseline failures separately from intentional Phase 3
+scope removals or regressions.
 
 Commit each coherent phase cleanly. Before final review, pin the committed
 candidate `HEAD`, run the full validation suite on that exact commit, confirm
@@ -486,11 +518,13 @@ Spec and repository instructions (`AGENTS.md`, `CONTEXT.md`, `docs/adr/`,
 `docs/source-policy.md`) as Standards. Delegate two fresh, independent reviewers
 for every round covering the full fixed `BASE..HEAD` range:
 
-- **Spec reviewer:** verifies every phase's audit items were cleanly resolved or
-  explicitly scoped by user decision, no example-specific special cases or
-  silent fallback chains remain, `test/` depends only on the public
-  `Cost.Translate` seam, and triangulated + property-based behavioral tests
-  cover every surviving rule.
+- **Spec reviewer:** verifies all four phases are complete, no test-only
+  attestation/staging or `"Example.hs"` remains in `src/`, `test/` depends only
+  on the public `Cost.Translate` seam, built-ins match by resolved GHC
+  identity, support blocks emit on demand, all 18 polymorphic-sharing /
+  helper-specialization modules are removed with clean diagnostics, Option 5B
+  cleanups preserve example readability, and triangulated + property-based
+  behavioral tests cover every surviving rule.
 - **Standards reviewer:** verifies repository conventions, source limits, HLint,
   ShellCheck, `-Wall -Werror`, module boundaries, dead-code removal, naming
   clarity, and documentation accuracy.
@@ -507,17 +541,23 @@ Finish only when all of the following hold:
 - Phase 1 is complete (`AcceptedOptions.hs`, `AcceptedSource.hs`,
   `stageAndTranslate`, `"Example.hs"` in `src/`, and `test/`'s dependency on
   `translator-internal` are all gone).
-- Phases 2–5 are complete, with every design gate explicitly settled by the
-  user and reflected in code, tests, examples, and docs.
-- Public-seam triangulated and property-based behavioral tests are in place and
-  passing.
+- Phase 2 is complete (general name hygiene replaces `"Foldable"`, dead
+  `Resolve.hs` entries removed, one resolved-identity built-in registry,
+  on-demand support emission, uniform `error`/`undefined`).
+- Phase 3 is complete (Option 4A: all 18 `Sharing/*`, `Specialize/*`, and
+  `Polymorphic.hs` modules deleted; monomorphic `M.lazy` local sharing; clean
+  diagnostics for polymorphic/constrained local value bindings; docs/tests
+  updated).
+- Phase 4 is complete (Option 5B: `matchInlineableShortBind`, `Evidence.hs`
+  Core-wrapper checks, `Strict.hs`, hardcoded `exhaustive` table, and fragile
+  `scopedAnnotation` heuristic removed; clean readability preserved across
+  `examples/*M.hs`; triangulated and property-based differential tests added).
 - Examples are regenerated with a clean working tree; `validate.sh`,
   `stack-test.sh`, known-failure comparison, and `cost-translate-integration`
-  all pass (with baseline known failures clearly distinguished).
+  all pass.
 - Both final full-range reviews pass on the exact validated `HEAD` with no
   unresolved actionable findings.
 
-Report the branch, fixed `BASE`, final `HEAD`, user-settled design decisions,
-validation results, baseline/known-failure comparison, both review verdicts, and
-log/report locations. If only the user can unblock a decision or check, state
-the blocker and ask rather than claiming completion.
+Report the branch, fixed `BASE`, final `HEAD`, validation results,
+baseline/known-failure comparison, both review verdicts, and log/report
+locations.

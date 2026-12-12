@@ -1,64 +1,40 @@
 module Cost.Translate.Frontend.Signatures
-    ( translatedSignatureUsing
+    ( translatedLocalSignature
     , translatedSignatureAs
-    , translatedSignatureAsUsing
-    , monadicType
-    , thunkType
     ) where
 
 import Control.Monad (unless)
-import Cost.Translate.Datatypes (renderType)
-import Cost.Translate.Frontend.Syntax (builtin)
+import Cost.Translate.Builtins (ClassBuiltin (..), builtinClass)
+import Cost.Translate.Datatypes.Types (renderType)
 import Cost.Translate.Kinds (renderBinder)
 import Cost.Translate.Output qualified as O
-import Cost.Translate.Sharing (constrainedVariables, sharingType)
-import Data.Map.Strict qualified as Map
 import GHC
 import GHC.Core.TyCo.Rep (scaledThing)
-import GHC.Core.Type (isPredTy, splitFunTys, splitTyConApp_maybe)
-import GHC.Types.Name (getOccString)
+import GHC.Core.Type
+    ( isPredTy
+    , splitForAllTyVars
+    , splitFunTys
+    , splitTyConApp_maybe
+    )
 import GHC.Utils.Outputable (ppr, showSDocUnsafe)
 
-translatedSignatureUsing ::
-    Bool -> Bool -> [TyCon] -> Int -> Type -> Either String O.Ty
-translatedSignatureUsing reflected factory datatypes count =
-    translatedSignatureAs reflected wrapResult datatypes count
+translatedLocalSignature ::
+    [TyCon] -> Int -> Type -> Either String O.Ty
+translatedLocalSignature datatypes count =
+    translatedSignatureAs wrapResult datatypes count
     where
         wrapResult resultType
-            | count == 0 = O.arrows [O.t "()" | factory] (thunkType resultType)
-            | otherwise = monadicType resultType
+            | count == 0 = O.thunkType resultType
+            | otherwise = O.monadicType resultType
 
 translatedSignatureAs ::
-    Bool -> (O.Ty -> O.Ty) -> [TyCon] -> Int -> Type -> Either String O.Ty
-translatedSignatureAs = translatedSignatureAsUsing Map.empty
-
-translatedSignatureAsUsing ::
-    Map.Map Name String ->
-    Bool ->
-    (O.Ty -> O.Ty) ->
-    [TyCon] ->
-    Int ->
-    Type ->
-    Either String O.Ty
-translatedSignatureAsUsing names reflected wrap datatypes count ty = do
-    let (vars, body) = sharingType names ty
+    (O.Ty -> O.Ty) -> [TyCon] -> Int -> Type -> Either String O.Ty
+translatedSignatureAs wrap datatypes count ty = do
+    let (vars, body) = splitForAllTyVars ty
         (scaledArgs, result) = splitFunTys body
         (constraints, args) = span isPredTy (map scaledThing scaledArgs)
     quantified <- mapM (renderBinder datatypes) vars
-    sourceConstraints <- concat <$> mapM translatedConstraint constraints
-    let renderedConstraints =
-            sourceConstraints
-                ++ [ O.tc
-                        "Reflection.Typeable"
-                        [O.t variable]
-                   | reflected
-                   , v <- constrainedVariables ty
-                   , let variable =
-                            Map.findWithDefault
-                                (getOccString v)
-                                (getName v)
-                                names
-                   ]
+    renderedConstraints <- concat <$> mapM translatedConstraint constraints
     unless
         (length args == count)
         (Left "function-valued result has no validated calling convention")
@@ -67,37 +43,18 @@ translatedSignatureAsUsing names reflected wrap datatypes count ty = do
     pure
         $ O.forallT quantified
         $ O.qualified renderedConstraints
-        $ O.arrows (map thunkType argTypes) (wrap resultType)
+        $ O.arrows (map O.thunkType argTypes) (wrap resultType)
 
 translatedConstraint :: Type -> Either String [O.Ty]
 translatedConstraint ty = case splitTyConApp_maybe ty of
-    Just (tc, [arg])
-        | builtin (getName tc) "GHC.Internal.Data.Foldable" "Foldable" ->
-            (\a -> [O.tc "FoldableT" [a]]) <$> renderType [] arg
     Just (tc, args)
-        | getOccString tc
-            `elem` [ "Num"
-                   , "Eq"
-                   , "Ord"
-                   , "Fractional"
-                   , "Floating"
-                   , "Integral"
-                   , "Real"
-                   , "RealFrac"
-                   , "RealFloat"
-                   , "Enum"
-                   , "Bounded"
-                   ] -> do
+        | Just entry <- builtinClass (getName tc) -> do
             rendered <- mapM (renderType []) args
-            let scalar = getOccString tc `elem` ["Eq", "Ord"]
             pure
-                ( O.tc (getOccString tc) rendered
-                    : [O.tc "Scalar" [a] | scalar, a <- rendered]
+                ( O.tc (builtinConstraint entry) rendered
+                    : [ O.tc "Scalar" [a]
+                      | builtinComparison entry
+                      , a <- rendered
+                      ]
                 )
     _ -> Left ("unsupported type constraint: " ++ showSDocUnsafe (ppr ty))
-
-monadicType :: O.Ty -> O.Ty
-monadicType resultType = O.tc "M.MemoristM" [resultType]
-
-thunkType :: O.Ty -> O.Ty
-thunkType resultType = O.tc "M.Th" [resultType]

@@ -3,7 +3,6 @@ module Cost.Translate.Datatypes.Constructor
     , constructors
     , constructorInfo
     , withWitnesses
-    , patternFor
     ) where
 
 import Control.Monad (unless, when)
@@ -88,9 +87,6 @@ withWitnesses constraints body = foldr wrap body constraints
     where
         wrap c rest = O.call "withConstraint" [proxy c, rest]
         proxy c = O.ann (O.v "Proxy") (O.tc "Proxy" [c])
-
-patternFor :: String -> [String] -> O.Pat
-patternFor con = O.conP con . map O.p
 
 targetSuffix :: String
 targetSuffix = "T"

@@ -52,9 +52,13 @@ import System.FilePath ((</>), makeRelative, splitDirectories, takeBaseName, tak
 diagnosticFixtures :: [(String, String)]
 diagnosticFixtures =
     [("syntax", "source error"), ("type", "source error"), ("lambda", "unsupported")
-    ,("unused-local-lambda", "unsupported expression")
+    ,("unused-local-lambda", "function alias or computed function result has no validated calling convention")
     ,("unreachable-guard", "unsupported expression")
-    ,("unused-vacuous-constructor-payload", "unsupported expression")
+    ,("unused-vacuous-constructor-payload", "function alias or computed function result has no validated calling convention")
+    ,("local-dictionaries", "polymorphic or constrained local value bindings are unsupported")
+    ,("local-polymorphic", "polymorphic or constrained local value bindings are unsupported")
+    ,("local-poly-case", "polymorphic or constrained local value bindings are unsupported")
+    ,("local-poly-guard", "polymorphic or constrained local value bindings are unsupported")
     ,("strict-semantics", "Strict"), ("recursive-value", "recursive value")
     ,("deriving", "deriving"), ("function-alias", "alias"), ("strict-field", "strict field")
     ,("structured-comparison", "strict scalar")
@@ -87,12 +91,7 @@ sourceAliases =
     ,("scoped-factory-guard-shadow-int", ["scoped-factory-guard-shadow/Example.hs"])
     ,("scoped-factory-guard-shadow-integer", ["scoped-factory-guard-shadow/Example.hs"])
     ,("constrained-sharing-same-dictionary", ["constrained-sharing-different-dictionaries/Example.hs"])
-    ,("constrained-local-disjoint-scoped", ["constrained-local-disjoint-scoped/Example.hs", "constrained-local-disjoint-scoped/ClosedIntegral.hs"])
-    ,("constrained-local-superclass-scoped", ["constrained-local-superclass-scoped/Example.hs", "constrained-local-superclass-scoped/AtIntegralOwner.hs"])
-    ,("inferred-owner-residual", ["inferred-owner-residual/Example.hs", "inferred-owner-residual/UnrelatedShadow.hs"])
-    ,("inferred-key-captured", ["inferred-key-captured/Example.hs"])
     ,("anf-scoped-renaming", ["anf-scoped-renaming/Shadowed.hs", "anf-scoped-renaming/Renamed.hs"])
-    ,("polymorphic-opaque-producer", ["polymorphic-opaque-producer/Example.hs", "polymorphic-opaque-producer/HelperCollision.hs"])
     ,("top-level-function-interface", ["top-level-function-interface/Control.hs", "top-level-function-interface/WithValue.hs"])
     ,("generated-warnings-minimal", ["generated-warnings/Minimal.hs"])]
 
@@ -972,7 +971,6 @@ knownManifests =
     [("cost-translate.cabal", [Runner "cost-translate-test" ["test"] "Main.hs"])
     ,("integration/cost-translate-integration.cabal",
         [Runner "cost-translate-integration" ["test-integration", "probes"] "Main.hs"
-        ,Runner "runtime-polymorphic-sharing" ["../test"] "RuntimePolymorphicSharingGate.hs"
         ,Runner "runtime-higher-kinded" ["../test"] "RuntimeHigherKindedGate.hs"])]
 
 checkRegistrations :: IO [String]
@@ -991,7 +989,7 @@ checkRegistrations = do
     pure (manifestProblems ++ extraProblems ++ runnerProblems)
   where
     runnerFiles = ["test/Main.hs", "integration/test-integration/Main.hs",
-        "test/RuntimePolymorphicSharingGate.hs", "test/RuntimeHigherKindedGate.hs"]
+        "test/RuntimeHigherKindedGate.hs"]
 
 -- An alternate test package in a new subdirectory must not escape the audit.
 -- External dependencies, build products, hidden entries, and the gate's

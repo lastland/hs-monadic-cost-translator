@@ -54,7 +54,7 @@ arbitraryInstance datatype =
         [ O.val
             "arbitrary"
             []
-            (O.call "QC.sized" [O.lam [O.p budgetName] choices])
+            (O.call "QC.sized" [O.lam [budgetPattern cs] choices])
         , O.val "shrink" [O.p "_"] (O.list [])
         ]
     where
@@ -88,7 +88,7 @@ arbitraryClass = "QC.Arbitrary"
 
 emitGen :: Constructor -> O.Decl
 emitGen c =
-    O.val generationName [O.p budgetName, targetPattern] $
+    O.val generationName [budgetPattern [c], targetPattern] $
         withWitnesses
             (demandWitnesses c)
             ( O.applicative
@@ -96,14 +96,14 @@ emitGen c =
                 [O.call "genField" [budget c, O.v x] | x <- fieldNames c]
             )
     where
-        targetPattern = patternFor (targetCon c) (fieldNames c)
+        targetPattern = O.patternFor (targetCon c) (fieldNames c)
 
 emitShrink :: Constructor -> O.Decl
 emitShrink c =
     O.val
         shrinkName
-        [ patternFor (targetCon c) (fieldNames c)
-        , patternFor (demandCon c) (map fieldDemandName (fieldNames c))
+        [ O.patternFor (targetCon c) (fieldNames c)
+        , O.patternFor (demandCon c) (map fieldDemandName (fieldNames c))
         ]
         $ withWitnesses
             (demandWitnesses c)
@@ -137,6 +137,9 @@ budget c =
         "div"
         (O.v budgetName)
         (O.integer (fromIntegral (max 1 (length (fieldNames c)))))
+
+budgetPattern :: [Constructor] -> O.Pat
+budgetPattern cs = O.p (if all (null . fieldNames) cs then "_" else budgetName)
 
 appendLists :: [O.Expr] -> O.Expr
 appendLists [] = O.list []

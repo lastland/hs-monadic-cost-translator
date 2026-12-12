@@ -19,6 +19,7 @@ module Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Allocation
 import Cost.Translate.Frontend.NamePlan
 import Cost.Translate.Frontend.Syntax
+import Cost.Translate.Names (simpleIdentifier)
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Typed (SourceKey)
 import Data.Foldable (asum)
@@ -33,14 +34,13 @@ import GHC.Types.Name.Reader (rdrNameOcc)
 
 data Binding
     = Thunk O.Expr
-    | SpecializedThunks [(Type, O.Expr)]
     | Function String Int
     | Adapter O.Expr Int
     | Constructor String Int [Name]
+    | LiteralFailure String
 
 data Env = Env
     { envBindings :: Map.Map Name Binding
-    , inferredLiterals :: Map.Map SourceKey String
     , inferredBindings :: Map.Map Name Type
     , inferredExpressions :: Map.Map SourceKey (Type, O.Ty)
     , scalarEvidence :: Map.Map SourceKey Type
@@ -48,12 +48,9 @@ data Env = Env
     , probingMatchExit :: Bool
     , scalarAliases :: [(Type, Set.Set Name)]
     , sourceDatatypes :: [TyCon]
-    , reflectiveBindings :: Set.Set Name
     , singleConstructors :: Set.Set String
+    , constructorFamilies :: [Set.Set String]
     , namePlan :: NamePlan
-    , strictWhnfValues :: Set.Set Name
-    , scopedTypeVariables :: Map.Map Name [Name]
-    , producerCalls :: Map.Map Name String
     }
 
 lookupEnv :: Name -> Env -> Maybe Binding
@@ -144,7 +141,6 @@ occupiedNames env =
               | binding <- Map.elems (envBindings env)
               , expression <- case binding of
                     Thunk thunk -> [thunk]
-                    SpecializedThunks thunks -> map snd thunks
                     _ -> []
               , name <- collect expression :: [RdrName]
               ]
@@ -153,7 +149,6 @@ occupiedNames env =
                    , simpleIdentifier name
                    ]
                 ++ plannedTemporaryNames (namePlan env)
-                ++ Map.elems (producerCalls env)
             )
 
 actionName :: Env -> String -> SrcSpan -> String

@@ -1,7 +1,14 @@
 module Cost.Translate.Datatypes.BuiltinDemand (builtinDemandSupport) where
 
-import Cost.Translate.Datatypes.Constructor (patternFor)
+import Cost.Translate.Builtins
+    ( consTarget
+    , justTarget
+    , nilTarget
+    , nothingTarget
+    , pairTarget
+    )
 import Cost.Translate.Datatypes.DemandSupport
+import Cost.Translate.Output (patternFor)
 import Cost.Translate.Output qualified as O
 
 builtinDemandSupport :: [O.Decl]
@@ -11,12 +18,12 @@ listDemand :: O.Decl
 listDemand =
     O.instanceD
         (O.qualified [generatedDemand a] (generatedDemand (O.tc "L.ListT" [a])))
-        [ O.val generationName [O.p "_", O.conP "L.NilT" []] nilDemand
+        [ O.val generationName [O.p "_", O.conP nilTarget []] nilDemand
         , O.val
             generationName
-            [O.p budgetName, patternFor "L.ConsT" [headName, tailName]]
+            [O.p budgetName, patternFor consTarget [headName, tailName]]
             (O.applicative (O.v "L.ConsD") fields)
-        , shrinkTwo "L.ConsT" "L.ConsD" headName tailName "dh" "dt"
+        , shrinkTwo consTarget "L.ConsD" headName tailName "dh" "dt"
         , emptyShrink
         ]
     where
@@ -30,7 +37,7 @@ maybeDemand =
         (O.qualified [generatedDemand a] target)
         [ O.val
             generationName
-            [O.p "_", O.conP "M.NothingT" []]
+            [O.p "_", O.conP nothingTarget []]
             (O.ret (O.v "M.NothingD"))
         , O.val
             generationName
@@ -44,7 +51,7 @@ maybeDemand =
         ]
     where
         target = generatedDemand (O.tc "M.MaybeT" [a])
-        justPattern = patternFor "M.JustT" [tailName]
+        justPattern = patternFor justTarget [tailName]
         justDemand = "M.JustD"
         demandName = "d"
         smaller = O.call justDemand [O.v "s"]
@@ -66,7 +73,6 @@ pairDemand =
         firstField = "a"
         secondField = "b"
         fields = [field half firstField, field half secondField]
-        pairTarget = "M.PairT"
 
 a, b :: O.Ty
 a = O.t "a"

@@ -55,8 +55,9 @@ runReferences environment cases = do
             when (label == "higher-kinded-stock-context")
                 (checkOptimizedReferenceCases "higher-kinded stock context" environment [artifact])
             when (label `elem` ["higher-kinded-demands", "higher-kinded-polykinded-field",
-                    "polymorphic-checked-payload-kinds", "polymorphic-dependent-payload-kinds",
-                    "polymorphic-vacuous-quantification"])
+                    "direct-primitive-conditions", "constructor-action-layout", "paper-strict-scalars",
+                    "ordered-equations-and-conjunctive-guards", "manual-constructor-equations",
+                    "ordered-match-columns", "anf-demand", "manual-terminal-do"])
                 (checkOptimizedReferenceCases label environment [artifact])
             checkGeneratedArtifacts label artifact) artifacts
     reportFailure :: ReferenceCase -> IOException -> IO Bool

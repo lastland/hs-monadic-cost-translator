@@ -8,16 +8,18 @@ module Cost.Translate.Datatypes.DemandSupport
     , emptyShrink
     ) where
 
+import Cost.Translate.Builtins (TypeBuiltin (..), scalarBuiltins)
 import Cost.Translate.Output qualified as O
 
-generationSupport :: [O.Decl]
-generationSupport =
+generationSupport :: Bool -> [O.Decl]
+generationSupport char =
     demandClass
         : fieldSupport
         ++ [ O.instanceD
-                (generatedDemand (O.t ty))
-                [O.val generationName [O.p "_"] (O.v "pure")]
-           | ty <- ["Int", "Integer", "Bool", "Float", "Double", "Char", "()"]
+                (generatedDemand (O.t (builtinSource ty)))
+                [O.val generationName [O.p "_"] O.pureValue]
+           | ty <- scalarBuiltins
+           , char || not (builtinChar ty)
            ]
 
 demandClass :: O.Decl
@@ -39,27 +41,31 @@ fieldSupport =
     , O.val
         genFieldName
         (map O.p [budgetName, thunkName])
-        (bounded (O.call generationName [smaller, O.call "M.tval" [thunk]]))
+        (bounded (O.call generationName [smaller, O.tval thunk]))
     , O.sig
         "shrinkField"
         ( O.qualified
             [generatedDemand a]
-            (O.arrows [th a, thd (dem a)] (O.listT (thd (dem a))))
+            (O.arrows [O.thunkType a, demand] (O.listT demand))
         )
     , O.val
         "shrinkField"
         [O.p thunkName]
-        (O.call "QC.liftShrink" [O.call shrinkName [O.call "M.tval" [thunk]]])
+        (O.call "QC.liftShrink" [O.call shrinkName [O.tval thunk]])
     , O.sig
         "arbitraryField"
-        (O.qualified [O.tc "QC.Arbitrary" [a]] (O.arrow int (gen (thd a))))
+        ( O.qualified
+            [O.tc "QC.Arbitrary" [a]]
+            (O.arrow int (gen (O.thunkDemandType a)))
+        )
     , O.val
         "arbitraryField"
         [O.p budgetName]
         (bounded (O.call "QC.resize" [smaller, O.v "QC.arbitrary"]))
     ]
     where
-        generatorType = O.arrows [int, th a] (gen (thd (dem a)))
+        generatorType = O.arrows [int, O.thunkType a] (gen demand)
+        demand = O.thunkDemandType (dem a)
         smaller = O.op "-" (O.v budgetName) (O.integer 2)
         thunkName = "t"
         thunk = O.v thunkName
@@ -83,10 +89,8 @@ a, int :: O.Ty
 a = O.t "a"
 int = O.t "Int"
 
-dem, th, thd, gen :: O.Ty -> O.Ty
+dem, gen :: O.Ty -> O.Ty
 dem ty = O.tc "M.Dem" [ty]
-th ty = O.tc "M.Th" [ty]
-thd ty = O.tc "M.ThD" [ty]
 gen ty = O.tc "QC.Gen" [ty]
 
 bounded :: O.Expr -> O.Expr

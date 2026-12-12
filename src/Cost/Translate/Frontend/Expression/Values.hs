@@ -12,12 +12,13 @@ import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Control.Monad.Trans.Class (MonadTrans (lift))
 import Control.Monad.Trans.Identity (IdentityT (..))
+import Cost.Translate.Builtins (ValueBuiltin (UnitValue), builtinValue)
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Scalar
 import Cost.Translate.Frontend.Expression.Thunks (reuseThunk)
 import Cost.Translate.Frontend.NamePlan (plannedActions, plannedOperands)
-import Cost.Translate.Frontend.Resolve (resolveAt)
+import Cost.Translate.Frontend.Resolve (resolve)
 import Cost.Translate.Frontend.Syntax (actionKey, argumentKey)
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (Primitive (..))
@@ -25,7 +26,7 @@ import Cost.Translate.Typed (hasFreshAnnotationVariables, sourceKey)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import GHC
-import GHC.Builtin.Types (boolTy, charTy, unitDataCon, unitTy)
+import GHC.Builtin.Types (boolTy, charTy, unitTy)
 import GHC.Core.TyCo.Compare (eqType)
 
 type Expression = LHsExpr GhcRn
@@ -125,7 +126,7 @@ reference env expression = case unLoc expression of
     HsVar _ located -> do
         let name = unLoc located
             key = sourceKey (getLocA expression)
-        Thunk _ <- resolveAt env expression name
+        Thunk _ <- resolve env name
         (ty, _) <- Map.lookup key (inferredExpressions env)
         pure (name, ty)
     _ -> Nothing
@@ -157,7 +158,7 @@ operand prepare env expected thunkName expression
     | Just value <- valueAt env expected expression = pure (Ready [] env value)
     | otherwise = do
         (before, thunk) <- prepare env thunkName expression
-        let action = O.call "M.force" [thunk]
+        let action = O.force thunk
         pure (Action before env action (remember env expected expression))
 
 strictTree :: Env -> ScalarCall -> Maybe ([O.Stmt], Env, O.Expr)
@@ -178,7 +179,7 @@ strictTree env call = do
                         Nothing -> do
                             thunk <- reuseThunk scope expr
                             let value = O.v binder
-                                force = O.bind binder (O.call "M.force" [thunk])
+                                force = O.bind binder (O.force thunk)
                                 next = rememberScalar key value scope
                             pure ([force], next, value)
                 _
@@ -249,7 +250,7 @@ typedValue env expression = case unLoc expression of
         (ty,) <$> valueAt env ty nested
     HsOverLit {} -> Map.lookup site (scalarEvidence env) >>= literal
     HsLit {} -> literal charTy
-    HsVar _ name | unLoc name == getName unitDataCon -> literal unitTy
+    HsVar _ name | builtinValue (unLoc name) == Just UnitValue -> literal unitTy
     HsVar {} -> knownValue env expression <|> literal boolTy
     _ -> do
         call <- scalarCall env expression

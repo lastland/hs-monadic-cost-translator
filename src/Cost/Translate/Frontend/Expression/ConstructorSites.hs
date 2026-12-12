@@ -7,6 +7,12 @@ module Cost.Translate.Frontend.Expression.ConstructorSites
     ) where
 
 import Control.Monad (guard)
+import Cost.Translate.Builtins
+    ( ValueBuiltin (ConsValue)
+    , builtinValue
+    , consTarget
+    , pairTarget
+    )
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Frontend.Syntax
 import Data.Maybe (catMaybes, isNothing)
@@ -28,7 +34,7 @@ data Site
 
 constructorSite :: Lookup -> Expression -> Maybe Site
 constructorSite lookupCon expr = case unLoc expr of
-    ExplicitTuple _ [Present _ a, Present _ b] Boxed -> fields "M.PairT" [a, b]
+    ExplicitTuple _ [Present _ a, Present _ b] Boxed -> fields pairTarget [a, b]
     ExplicitList _ elements -> Just (Cells elements)
     RecordCon _ name record -> do
         (con, count, labels) <- recordLayout lookupCon (unLoc name)
@@ -43,8 +49,8 @@ constructorSite lookupCon expr = case unLoc expr of
     HsApp {} -> uncurry named (spine expr)
     OpApp _ l op r
         | HsVar _ n <- unLoc op
-        , builtin (unLoc n) "GHC.Types" ":" ->
-            fields "L.ConsT" [l, r]
+        , builtinValue (unLoc n) == Just ConsValue ->
+            fields consTarget [l, r]
         | otherwise -> named op [l, r]
     _ -> Nothing
     where

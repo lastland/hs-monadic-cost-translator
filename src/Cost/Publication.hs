@@ -1,42 +1,29 @@
 module Cost.Publication
     ( translateFile
     , generatedName
-    , Publication
-    , stageAndTranslate
-    , verifyOrigin
-    , publicationSyntax
-    , isCompilerPanic
     ) where
 
 import Control.Exception
-    ( IOException
-    , SomeAsyncException
+    ( SomeAsyncException
     , SomeException
     , displayException
     , fromException
     , throwIO
     , try
     )
-import Control.Monad (void)
-import Cost.AcceptedSource
 import Cost.Translate.Diagnostic (renderDiagnostic)
 import Cost.Translate.Frontend (generate)
 import Cost.Translate.Names (generatedName)
 import Data.List (isInfixOf, isPrefixOf)
-import GHC qualified
 import GHC.Settings.Config (cProjectVersion)
-import System.Directory (canonicalizePath, copyFile, renameFile)
+import System.Directory (renameFile)
 import System.Exit (ExitCode (..))
-import System.FilePath (takeBaseName, takeDirectory, takeFileName, (</>))
+import System.FilePath (takeBaseName, takeDirectory, (</>))
 import System.IO.Temp (withTempDirectory)
 import System.Process (readProcessWithExitCode)
 
 translateFile :: FilePath -> FilePath -> IO (Either String ())
-translateFile source output =
-    fmap void (translateAccepted source output)
-
-translateAccepted :: FilePath -> FilePath -> IO (Either String AcceptedSource)
-translateAccepted source output = do
+translateFile source output = do
     result <- try (generate source (takeBaseName output))
     case result of
         Left (e :: SomeException)
@@ -44,49 +31,14 @@ translateAccepted source output = do
             | otherwise -> failure ("source error: " ++ displayException e)
         Right (Left diagnostic, logText) ->
             failure (logText ++ renderDiagnostic diagnostic)
-        Right (Right (code, accepted), logText) -> do
+        Right (Right code, logText) -> do
             writeFile logPath logText
-            published <-
-                withTempDirectory (takeDirectory output) ".cost-translate-" $
-                    publishCandidate source output code
-            pure (accepted <$ published)
+            withTempDirectory (takeDirectory output) ".cost-translate-" $
+                publishCandidate source output code
     where
         logPath = output ++ ".log"
         failure message =
             writeFile logPath (message ++ "\n") >> pure (Left message)
-
-data Publication = Publication FilePath [FilePath] AcceptedSource
-
-publicationSyntax :: Publication -> GHC.HsModule GHC.GhcPs
-publicationSyntax (Publication _ _ accepted) = acceptedSyntax accepted
-
-stageAndTranslate :: FilePath -> FilePath -> IO (Either String Publication)
-stageAndTranslate fixture output = do
-    let source = takeDirectory output </> "Example.hs"
-        companion = takeDirectory output </> takeFileName fixture
-        paths = if source == companion then [source] else [source, companion]
-    mapM_ (copyFile fixture) paths
-    physical <- mapM canonicalizePath paths
-    result <- translateAccepted source output
-    published <- canonicalizePath output
-    pure (Publication published physical <$> result)
-
-verifyOrigin ::
-    Publication ->
-    FilePath ->
-    GHC.HscEnv ->
-    [GHC.ModSummary] ->
-    IO [GHC.Module]
-verifyOrigin (Publication published paths accepted) output session modules = do
-    actual <- canonicalizePath output
-    if actual /= published
-        then fail (output ++ ": origin publication path mismatch")
-        else do
-            result <- try (verifyAccepted session paths accepted modules)
-            case result of
-                Left (err :: IOException) ->
-                    fail (output ++ ": " ++ displayException err)
-                Right origins -> pure origins
 
 publishCandidate ::
     FilePath -> FilePath -> String -> FilePath -> IO (Either String ())

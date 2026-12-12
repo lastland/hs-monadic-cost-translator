@@ -32,7 +32,10 @@ doE statements body =
             (noLocA (statements ++ [noLocA (mkLastStmt final)]))
         )
     where
-        final = case unLoc body of HsLet {} -> mkHsPar body; _ -> body
+        final = case unLoc body of
+            HsLet {} -> mkHsPar body
+            HsCase {} -> mkHsPar body
+            _ -> body
 
 letE :: [Decl] -> Expr -> Expr
 letE [] body = body

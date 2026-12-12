@@ -1,6 +1,7 @@
-module Cost.Translate.Frontend.Emit (emitBind, renderPayload) where
+module Cost.Translate.Frontend.Emit (emitBind) where
 
 import Control.Monad (unless, void)
+import Cost.Translate.Builtins (ValueBuiltin (ErrorValue), builtinValue)
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Conditions
@@ -11,18 +12,13 @@ import Cost.Translate.Frontend.Gates
 import Cost.Translate.Frontend.LocalValues
 import Cost.Translate.Frontend.Match.Facts (inheritScalars)
 import Cost.Translate.Frontend.Match.Fallback (withFallback)
-import Cost.Translate.Frontend.NamePlan (NamePlan (..))
 import Cost.Translate.Frontend.Patterns
-import Cost.Translate.Frontend.Polymorphic
 import Cost.Translate.Frontend.Resolve
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Output qualified as O
-import Cost.Translate.Sharing (sharingPaths, useTypes)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust)
 import GHC
 import GHC.Data.Bag (bagToList)
-import GHC.Data.FastString (unpackFS)
 import GHC.Types.Basic (RecFlag (..))
 
 emitBind :: Env -> LHsBind GhcRn -> Either String O.Decl
@@ -37,7 +33,7 @@ emitBind outer binding = case unLoc binding of
             ( O.val
                 fname
                 (map O.p params)
-                (O.doE [O.thenS tick | arity matches > 0] body)
+                (O.doE [O.thenS O.typedTick | arity matches > 0] body)
             )
     _ -> bindingError binding
 
@@ -186,90 +182,24 @@ emitLocalValue ::
     Either String O.Expr
 emitLocalValue signatures scope binding name match done = do
     checkLocalAliases scope match
-    let source = unLoc name
-        n = localName scope source
-        bindingType = Map.lookup source (inferredBindings scope)
-        remaining = withLocalThunk scope binding source bindingType (O.v n) done
-        payload =
-            bindingType >>= (\ty -> constructorPayload scope source ty match)
-    case (nativeAlias scope bindingType match, payload) of
-        (Just thunk, _) -> do
-            rest <- remaining
-            let alias = typedDeclarations signatures scope source
-            pure (O.letE (alias (O.val n [] thunk)) rest)
-        (_, Just plan)
-            | let instances = plannedSpecializations (namePlan scope)
-            , Map.notMember (unLoc name) instances -> do
-                continuation <- remaining
-                allocatePayload
-                    (renderPayload scope)
-                    scope
-                    (unLoc name)
-                    plan
-                    continuation
-        _ -> emitOrdinaryLocalValue signatures scope binding name match done
-
-emitOrdinaryLocalValue ::
-    Map.Map Name O.Ty ->
-    Env ->
-    LHsBind GhcRn ->
-    LocatedN Name ->
-    Match GhcRn (LHsExpr GhcRn) ->
-    (Env -> Either String O.Expr) ->
-    Either String O.Expr
-emitOrdinaryLocalValue signatures scope binding name match done = do
     action <- emitMatchBody scope match $ \_ build ->
-        build (failureExpr "source guard failure")
+        build (O.failureExpr "source guard failure")
     let source = unLoc name
         n = localName scope source
         bindingType = Map.lookup source (inferredBindings scope)
-    case Map.lookup source (plannedSpecializations (namePlan scope)) of
-        Just instantiations -> do
-            let thunks =
-                    [ (ty, O.v target)
-                    | (specialization, target) <- instantiations
-                    , ty <- useTypes specialization
-                    ]
-            continuation <-
-                done (insertEnv source (SpecializedThunks thunks) scope)
-            allocateSpecialized
-                signatures
-                scope
-                name
-                action
-                bindingType
-                instantiations
-                continuation
-        Nothing -> do
-            paths <-
-                locatedAt (getLocA name) $
-                    maybe (Right Nothing) sharingPaths bindingType
-            let reference
-                    | isJust paths = O.call n [O.tuple []]
-                    | otherwise = O.v n
-            let withThunk = withLocalThunk scope binding source bindingType
-            continuation <- withThunk reference done
-            let producer =
-                    bindingType
-                        >>= phantomAllocation signatures scope source action
-                allocate = case producer of
-                    Just bind -> pure . bind
-                    Nothing ->
-                        allocateShared
-                            signatures
-                            scope
-                            name
-                            action
-                            bindingType
-                            paths
-            allocate continuation
+        allocation = O.lazyThunk action
+        annotated = case Map.lookup source signatures of
+            Just signature -> O.ann allocation (O.monadicType signature)
+            Nothing -> allocation
+    continuation <- withLocalThunk scope binding source bindingType (O.v n) done
+    pure (O.doE [O.bind n annotated] continuation)
 
 emitExpr :: Env -> LHsExpr GhcRn -> Either String O.Expr
 emitExpr env located
     | Just act <- returningCondition emitThunk emitExpr env located = act
     | Just act <- emitCallOrConstruction env emitExpr located = act
 emitExpr env located = case unLoc located of
-    HsOverLit _ literal -> Right (emitLiteral env located literal)
+    HsOverLit _ literal -> emitLiteral env located literal
     HsLit _ (HsChar _ c) -> Right (O.ret (O.char c))
     HsVar _ name
         | Just (_, value) <- knownValue env located -> Right (O.ret value)
@@ -288,28 +218,43 @@ emitExpr env located = case unLoc located of
         let name = actionName env "caseThunk" (getLocA located)
             compile = matchesWith emitMatchBody env (Just scrutinee)
          in withMatchThunk env name scrutinee $ \ref -> compile [ref] matches
-    HsApp {} -> emitApplication located
-    OpApp _ _ operator _ -> emitOperator located operator
+    HsApp {} -> emitApplication env located
+    OpApp _ lhs operator rhs -> emitOperator env located operator [lhs, rhs]
     _ -> unsupportedExpression located
 
-renderPayload :: Env -> Payload -> Either String O.Expr
-renderPayload = emitPayload emitThunk emitExpr
-
-emitApplication :: LHsExpr GhcRn -> Either String O.Expr
-emitApplication located = case unLoc fun of
-    HsVar _ name
-        | builtin (unLoc name) "GHC.Internal.Err" "error"
-        , [L _ (HsLit _ (HsString _ text))] <- args ->
-            Right (O.ret (failureExpr (unpackFS text)))
-    HsVar _ name -> unsupportedCall "call" located (unLoc name)
+emitApplication :: Env -> LHsExpr GhcRn -> Either String O.Expr
+emitApplication env located = case unLoc fun of
+    HsVar _ name -> emitNamedFailure "call" env located (unLoc name) args
     _ -> unsupportedExpression located
     where
         (fun, args) = spine located
 
-emitOperator :: LHsExpr GhcRn -> LHsExpr GhcRn -> Either String O.Expr
-emitOperator located operator = case unLoc operator of
-    HsVar _ name -> unsupportedCall "operator" located (unLoc name)
+emitOperator ::
+    Env ->
+    LHsExpr GhcRn ->
+    LHsExpr GhcRn ->
+    [LHsExpr GhcRn] ->
+    Either String O.Expr
+emitOperator env located operator args = case unLoc operator of
+    HsVar _ name -> emitNamedFailure "operator" env located (unLoc name) args
     _ -> unsupportedExpression located
+
+emitNamedFailure ::
+    String ->
+    Env ->
+    LHsExpr GhcRn ->
+    Name ->
+    [LHsExpr GhcRn] ->
+    Either String O.Expr
+emitNamedFailure kind env located name arguments = case resolve env name of
+    Just (LiteralFailure message) ->
+        O.ret (O.failureExpr message) <$ mapM_ (emitExpr env) arguments
+    _
+        | builtinValue name == Just ErrorValue -> do
+            message <- literalErrorMessage (getLocA located) arguments
+            mapM_ (emitExpr env) (drop 1 arguments)
+            pure (O.ret (O.failureExpr message))
+    _ -> unsupportedCall kind located name
 
 emitThunk :: Env -> String -> LHsExpr GhcRn -> Either String ([O.Stmt], O.Expr)
 emitThunk env = prepareThunk env emitExpr
@@ -322,6 +267,11 @@ withMatchThunk ::
     Either String O.Expr
 withMatchThunk env name located finish = do
     (statements, reference) <- emitThunk env name located
-    if null statements && scopedAnnotation env located
+    if null statements && signed located
         then O.letE [O.val name [] reference] <$> finish (O.v name)
         else O.doE statements <$> finish reference
+    where
+        signed expression = case unLoc expression of
+            HsPar _ nested -> signed nested
+            ExprWithTySig {} -> True
+            _ -> False

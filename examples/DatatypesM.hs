@@ -21,110 +21,13 @@ module DatatypesM where
 
 import Data.Kind
 import Data.Proxy
-import Prelude
 
 import qualified Datatypes as Source
 import qualified Memorist.Data.List as L
-import qualified Memorist.Example.List as ML
 import qualified Memorist.Memorist as M
 import qualified Test.QuickCheck as QC
 
--- ==== Common: sharing and scalar support ====
-
-class Scalar a
-
-instance Scalar Int
-
-instance Scalar Integer
-
-instance Scalar Bool
-
-instance Scalar Float
-
-instance Scalar Double
-
-instance Scalar Char
-
-instance Scalar ()
-
--- ==== Common: foldable support ====
-
-class FoldableT t where
-  foldrT ::
-    M.Th (M.Th a -> M.Th b -> M.MemoristM b)
-    -> M.Th b -> M.Th (t a) -> M.MemoristM b
-  foldlT ::
-    M.Th (M.Th b -> M.Th a -> M.MemoristM b)
-    -> M.Th b -> M.Th (t a) -> M.MemoristM b
-  concatMapT ::
-    M.Th (M.Th a -> M.MemoristM (L.ListT b))
-    -> M.Th (t a) -> M.MemoristM (L.ListT b)
-  concatMapT tf txs
-    = do M.tick
-         callback <- M.lazy
-                       (pure
-                          (\ x rest
-                             -> do f <- M.force tf
-                                   ys <- M.lazy (f x)
-                                   ML.appendM ys rest))
-         nil <- M.lazy (pure L.NilT)
-         foldrT callback nil txs
-
-instance FoldableT L.ListT where
-  foldrT = ML.foldrM
-  foldlT = ML.foldlM
-  concatMapT = ML.concatMapM
-
-instance FoldableT M.MaybeT where
-  foldrT tf z txs
-    = do M.tick
-         xs <- M.force txs
-         case xs of
-           M.NothingT -> M.force z
-           M.JustT x
-             -> do f <- M.force tf
-                   f x z
-  foldlT tf z txs
-    = do M.tick
-         xs <- M.force txs
-         case xs of
-           M.NothingT -> M.force z
-           M.JustT x
-             -> do f <- M.force tf
-                   f z x
-
-instance FoldableT (M.PairT c) where
-  foldrT tf z txs
-    = do M.tick
-         xs <- M.force txs
-         case xs of
-           M.PairT _ x
-             -> do f <- M.force tf
-                   f x z
-  foldlT tf z txs
-    = do M.tick
-         xs <- M.force txs
-         case xs of
-           M.PairT _ x
-             -> do f <- M.force tf
-                   f z x
-
 -- ==== Common: datatype conversion and demand support ====
-
-instance M.Repr Char where
-  type Rep Char = Char
-  reprM = pure
-  abstract c = c
-
-instance M.Demand Char where
-  type Dem Char = Char
-  fullDemand c = c
-
-instance M.LBoundDemand Char where
-  minDemand c = c
-
-instance M.DemandArb Char where
-  arbDemandFrom = pure
 
 class M.Demand a => GeneratedDemand a where
   genDemandBudget :: Int -> a -> QC.Gen (M.Dem a)
@@ -163,9 +66,6 @@ instance GeneratedDemand Float where
   genDemandBudget _ = pure
 
 instance GeneratedDemand Double where
-  genDemandBudget _ = pure
-
-instance GeneratedDemand Char where
   genDemandBudget _ = pure
 
 instance GeneratedDemand () where
@@ -428,7 +328,7 @@ instance forall (a :: Type).
 
 instance forall (a :: Type).
          GeneratedK a => GeneratedDemand (TreeT a) where
-  genDemandBudget n LeafT = pure LeafD
+  genDemandBudget _ LeafT = pure LeafD
   genDemandBudget n (NodeT x1 x2 x3)
     = ((NodeD <$> genField (n `div` 3) x1) <*> genField (n `div` 3) x2)
         <*> genField (n `div` 3) x3
@@ -485,18 +385,18 @@ readNestedM ::
   forall (a :: Type). M.Th (NestedT a) -> M.MemoristM a
 readNestedM arg0
   = do (M.tick :: M.MemoristM ())
-       matched' <- M.force arg0
-       case matched' of
-         MoreT field0
-           -> do matched'' <- M.force field0
-                 case matched'' of
-                   EndT field1
-                     -> do matched''' <- M.force field1
-                           case matched''' of
-                             L.ConsT x _ -> M.force x
-                             _ -> error "source pattern match failure"
-                   _ -> error "source pattern match failure"
-         _ -> error "source pattern match failure"
+       matched <- M.force arg0
+       (case matched of
+          MoreT field0
+            -> do matched' <- M.force field0
+                  (case matched' of
+                     EndT field1
+                       -> do matched'' <- M.force field1
+                             (case matched'' of
+                                L.ConsT x _ -> M.force x
+                                _ -> error "source pattern match failure")
+                     _ -> error "source pattern match failure")
+          _ -> error "source pattern match failure")
 
 sampleM :: M.MemoristM Integer
 sampleM
@@ -521,19 +421,19 @@ treeSumM ::
   forall (t :: Type). Num t => M.Th (TreeT t) -> M.MemoristM t
 treeSumM arg0
   = do (M.tick :: M.MemoristM ())
-       matched' <- M.force arg0
-       case matched' of
-         LeafT -> pure 0
-         NodeT a' l r
-           -> do arg0' <- M.lazy
-                            (do arg3 <- M.lazy (treeSumM l)
-                                aValue <- M.force a'
-                                rhs' <- M.force arg3
-                                pure (aValue + rhs'))
-                 arg1 <- M.lazy (treeSumM r)
-                 lhs <- M.force arg0'
-                 rhs <- M.force arg1
-                 pure (lhs + rhs)
+       matched <- M.force arg0
+       (case matched of
+          LeafT -> pure 0
+          NodeT a l r
+            -> do arg0' <- M.lazy
+                             (do arg3 <- M.lazy (treeSumM l)
+                                 aValue <- M.force a
+                                 rhs' <- M.force arg3
+                                 pure (aValue + rhs'))
+                  arg1 <- M.lazy (treeSumM r)
+                  lhs <- M.force arg0'
+                  rhs <- M.force arg1
+                  pure (lhs + rhs))
 
 totalM :: forall (t :: Type). Num t => M.Th t -> M.MemoristM t
 totalM x

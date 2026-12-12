@@ -4,9 +4,10 @@ module Cost.Translate.Output.Modules
     , hideImport
     ) where
 
-import Cost.Translate.Output.Ast (Decl, rdr)
+import Cost.Translate.Output.Ast (Decl)
 import GHC hiding (Pat, Stmt)
-import GHC.Types.Name.Occurrence (varName)
+import GHC.Types.Name.Occurrence (OccName, isDataOcc, isTcOcc)
+import GHC.Types.Name.Reader (mkRdrUnqual)
 
 moduleD :: String -> [LImportDecl GhcPs] -> [Decl] -> HsModule GhcPs
 moduleD name =
@@ -20,11 +21,14 @@ importD name alias =
     noLocA
         ( (simpleImportDecl (mkModuleName name))
             { ideclQualified = maybe NotQualified (const QualifiedPre) alias
-            , ideclAs = fmap (noLocA . mkModuleName) alias
+            , ideclAs =
+                if alias == Just name
+                    then Nothing
+                    else fmap (noLocA . mkModuleName) alias
             }
         )
 
-hideImport :: String -> [String] -> LImportDecl GhcPs
+hideImport :: String -> [OccName] -> LImportDecl GhcPs
 hideImport name hidden =
     noLocA
         ( (simpleImportDecl (mkModuleName name))
@@ -32,19 +36,21 @@ hideImport name hidden =
                 Just
                     ( EverythingBut
                     , noLocA
-                        [ noLocA
-                            ( IEVar
-                                noAnn
-                                ( noLocA
-                                    ( IEName
-                                        noExtField
-                                        (noLocA (rdr varName item))
-                                    )
-                                )
-                                Nothing
-                            )
-                        | item <- hidden
-                        ]
+                        (map hiddenName hidden)
                     )
             }
         )
+
+hiddenName :: OccName -> LIE GhcPs
+hiddenName occurrence =
+    noLocA
+        ( if isTcOcc occurrence
+            then IEThingAbs noAnn (noLocA wrapped) Nothing
+            else IEVar noAnn (noLocA wrapped) Nothing
+        )
+    where
+        name = noLocA (mkRdrUnqual occurrence)
+        wrapped
+            | isTcOcc occurrence = IEType noAnn name
+            | isDataOcc occurrence = IEPattern noAnn name
+            | otherwise = IEName noExtField name

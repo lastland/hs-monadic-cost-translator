@@ -4,8 +4,6 @@ empty n = []
 sharedEmpty = empty (1::Int)
 polyCase u = case (sharedEmpty :: [Int]) of ys -> (sharedEmpty :: [Int],ys)
 polyGuard u | ys <- (sharedEmpty :: [Bool]) = (sharedEmpty :: [Bool],ys)
-localPolyCase u = let ys = empty u in case (ys :: [Int]) of ints -> case (ys :: [Bool]) of bools -> (ints,bools)
-localPolyGuard u | let ys = empty u, ints <- (ys :: [Int]), bools <- (ys :: [Bool]) = (ints,bools)
 work n = n+n
 shared :: Num a => a
 shared = work 5

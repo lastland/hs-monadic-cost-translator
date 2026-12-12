@@ -1,7 +1,6 @@
 module Cost.Translate.Frontend.Syntax
     ( collect
     , identity
-    , builtin
     , arity
     , firstPatterns
     , parameterBinders
@@ -11,14 +10,12 @@ module Cost.Translate.Frontend.Syntax
     , fieldPath
     , stringPattern
     , argumentKey
-    , explicitScopes
-    , plainRhs
+    , strictBindNames
     ) where
 
 import Control.Applicative ((<|>))
 import Data.Data (Data, cast, gmapQ)
 import Data.List (transpose)
-import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe, maybeToList)
 import GHC
 import GHC.Data.FastString (FastString, unpackFS)
@@ -30,33 +27,19 @@ import GHC.Types.SrcLoc (BufPos (..), BufSpan (..))
 collect :: (Data a, Data b) => b -> [a]
 collect x = maybeToList (cast x) ++ concat (gmapQ collect x)
 
-plainRhs :: Match GhcRn (LHsExpr GhcRn) -> Maybe (LHsExpr GhcRn)
-plainRhs match = case m_grhss match of
-    GRHSs _ [L _ (GRHS _ [] expression)] (EmptyLocalBinds _) -> Just expression
-    _ -> Nothing
-
-explicitScopes :: HsGroup GhcRn -> Map.Map Name [Name]
-explicitScopes group =
-    Map.fromList
-        [ (unLoc name, map hsLTyVarName binders)
-        | L _ (TypeSig _ names signature) <- collect group :: [LSig GhcRn]
-        , HsOuterExplicit _ binders <- [sig_bndrs (unLoc (hswc_body signature))]
-        , name <- names
-        ]
+strictBindNames :: [LHsBind GhcRn] -> [Name]
+strictBindNames bindings =
+    [ unLoc name
+    | L _ (FunBind _ name matches) <- bindings
+    , L _ Match {m_ctxt = FunRhs {mc_strictness = SrcStrict}} <-
+        unLoc (mg_alts matches)
+    ]
 
 identity :: Name -> String
 identity n =
     maybe "local" (moduleNameString . moduleName) (nameModule_maybe n)
         ++ "."
         ++ getOccString n
-
-builtin :: Name -> String -> String -> Bool
-builtin name modName occurrence =
-    getOccString name == occurrence
-        && maybe
-            False
-            ((== modName) . moduleNameString . moduleName)
-            (nameModule_maybe name)
 
 arity :: MatchGroup GhcRn (LHsExpr GhcRn) -> Int
 arity matches = length (firstPatterns matches)

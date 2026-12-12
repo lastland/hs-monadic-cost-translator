@@ -5,9 +5,7 @@ module Cost.Translate.Frontend.Patterns
     , totalPattern
     ) where
 
-import Cost.Translate.Datatypes (constructors)
 import Cost.Translate.Frontend.Environment
-import Cost.Translate.Frontend.Expression.Thunks (failureExpr)
 import Cost.Translate.Frontend.Expression.Values (knownValue)
 import Cost.Translate.Frontend.Match.Facts
 import Cost.Translate.Frontend.Match.Fallback (freeTerms, withFallback)
@@ -32,7 +30,7 @@ matchesWith ::
     Result
 matchesWith body env original args matches =
     matchRows env original equations $ \_ build ->
-        build (failureExpr "source pattern match failure")
+        build (O.failureExpr "source pattern match failure")
     where
         equations =
             [ (getLocA m, zip args (m_pats row), (`body` row))
@@ -111,7 +109,7 @@ inspect env facts subject scalar checks end = case Map.lookup pos facts of
         pos = position subject
         name = matchedName subject
         matched = O.v name
-        force = O.doE [O.bind name (O.call "M.force" [reference subject])]
+        force = O.doE [O.bind name (O.force (reference subject))]
         inspected fs value wrap = do
             route <- soleRoute env fs checks
             let test = compileChecks env fs value (NE.toList checks)
@@ -147,7 +145,7 @@ soleRoute env fs checks = case traverse branch checks of
                     | otherwise = emitBranch group closed
              in O.caseE value <$> mapM arm groups
         closed rs = compileRows env fs rs unreachable
-        unreachable = failureExpr "source pattern match failure"
+        unreachable = O.failureExpr "source pattern match failure"
 
 uniqueExit :: (a -> Either String Bool) -> [a] -> Either String (Maybe a)
 uniqueExit test = go Nothing
@@ -221,15 +219,7 @@ spanMap _ rest = ([], rest)
 exhaustive :: Env -> [String] -> Bool
 exhaustive env tags =
     any (`Set.member` singleConstructors env) tags
-        || any (all (`elem` tags)) families
+        || any complete (constructorFamilies env)
     where
-        families =
-            [ ["L.NilT", "L.ConsT"]
-            , ["M.NothingT", "M.JustT"]
-            , ["False", "True"]
-            ]
-                ++ [ cs
-                   | tc <- sourceDatatypes env
-                   , let cs = [c | (_, c, _, _) <- constructors [tc]]
-                   , not (null cs)
-                   ]
+        complete family =
+            not (Set.null family) && all (`elem` tags) family

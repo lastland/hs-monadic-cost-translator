@@ -12,30 +12,10 @@
 module ListsM where
 
 import Data.Kind
-import Prelude
 
 import qualified Memorist.Data.List as L
 import qualified Memorist.Example.List as ML
 import qualified Memorist.Memorist as M
-import qualified Test.QuickCheck as QC
-
--- ==== Common: sharing and scalar support ====
-
-class Scalar a
-
-instance Scalar Int
-
-instance Scalar Integer
-
-instance Scalar Bool
-
-instance Scalar Float
-
-instance Scalar Double
-
-instance Scalar Char
-
-instance Scalar ()
 
 -- ==== Common: foldable support ====
 
@@ -69,123 +49,35 @@ instance FoldableT M.MaybeT where
   foldrT tf z txs
     = do M.tick
          xs <- M.force txs
-         case xs of
-           M.NothingT -> M.force z
-           M.JustT x
-             -> do f <- M.force tf
-                   f x z
+         (case xs of
+            M.NothingT -> M.force z
+            M.JustT x
+              -> do f <- M.force tf
+                    f x z)
   foldlT tf z txs
     = do M.tick
          xs <- M.force txs
-         case xs of
-           M.NothingT -> M.force z
-           M.JustT x
-             -> do f <- M.force tf
-                   f z x
+         (case xs of
+            M.NothingT -> M.force z
+            M.JustT x
+              -> do f <- M.force tf
+                    f z x)
 
 instance FoldableT (M.PairT c) where
   foldrT tf z txs
     = do M.tick
          xs <- M.force txs
-         case xs of
-           M.PairT _ x
-             -> do f <- M.force tf
-                   f x z
+         (case xs of
+            M.PairT _ x
+              -> do f <- M.force tf
+                    f x z)
   foldlT tf z txs
     = do M.tick
          xs <- M.force txs
-         case xs of
-           M.PairT _ x
-             -> do f <- M.force tf
-                   f z x
-
--- ==== Common: datatype conversion and demand support ====
-
-instance M.Repr Char where
-  type Rep Char = Char
-  reprM = pure
-  abstract c = c
-
-instance M.Demand Char where
-  type Dem Char = Char
-  fullDemand c = c
-
-instance M.LBoundDemand Char where
-  minDemand c = c
-
-instance M.DemandArb Char where
-  arbDemandFrom = pure
-
-class M.Demand a => GeneratedDemand a where
-  genDemandBudget :: Int -> a -> QC.Gen (M.Dem a)
-  shrinkDemandCompatible :: a -> M.Dem a -> [M.Dem a]
-  shrinkDemandCompatible _ _ = []
-
-genField ::
-  GeneratedDemand a => Int -> M.Th a -> QC.Gen (M.ThD (M.Dem a))
-genField n t
-  = if n <= 1 then
-        pure M.Skip
-    else
-        QC.liftArbitrary (genDemandBudget (n - 2) (M.tval t))
-
-shrinkField ::
-  GeneratedDemand a => M.Th a -> M.ThD (M.Dem a) -> [M.ThD (M.Dem a)]
-shrinkField t = QC.liftShrink (shrinkDemandCompatible (M.tval t))
-
-arbitraryField :: QC.Arbitrary a => Int -> QC.Gen (M.ThD a)
-arbitraryField n
-  = if n <= 1 then
-        pure M.Skip
-    else
-        QC.liftArbitrary (QC.resize (n - 2) QC.arbitrary)
-
-instance GeneratedDemand Int where
-  genDemandBudget _ = pure
-
-instance GeneratedDemand Integer where
-  genDemandBudget _ = pure
-
-instance GeneratedDemand Bool where
-  genDemandBudget _ = pure
-
-instance GeneratedDemand Float where
-  genDemandBudget _ = pure
-
-instance GeneratedDemand Double where
-  genDemandBudget _ = pure
-
-instance GeneratedDemand Char where
-  genDemandBudget _ = pure
-
-instance GeneratedDemand () where
-  genDemandBudget _ = pure
-
-instance GeneratedDemand a => GeneratedDemand (L.ListT a) where
-  genDemandBudget _ L.NilT = pure L.NilD
-  genDemandBudget n (L.ConsT h t)
-    = (L.ConsD <$> genField (n `div` 2) h) <*> genField (n `div` 2) t
-  shrinkDemandCompatible (L.ConsT h t) (L.ConsD dh dt)
-    = [L.ConsD d dt | d <- shrinkField h dh]
-        ++ [L.ConsD dh d | d <- shrinkField t dt]
-  shrinkDemandCompatible _ _ = []
-
-instance GeneratedDemand a => GeneratedDemand (M.MaybeT a) where
-  genDemandBudget _ M.NothingT = pure M.NothingD
-  genDemandBudget n (M.JustT t) = M.JustD <$> genField n t
-  shrinkDemandCompatible (M.JustT t) (M.JustD d)
-    = [M.JustD s | s <- shrinkField t d]
-  shrinkDemandCompatible _ _ = []
-
-instance (GeneratedDemand a, GeneratedDemand b) =>
-         GeneratedDemand (M.PairT a b) where
-  genDemandBudget n (M.PairT a b)
-    = (M.PairD <$> genField (n `div` 2) a) <*> genField (n `div` 2) b
-  shrinkDemandCompatible (M.PairT a b) (M.PairD da db)
-    = [M.PairD d db | d <- shrinkField a da]
-        ++ [M.PairD da d | d <- shrinkField b db]
-
--- ==== Module-specific: source datatypes and conversions from Lists ====
+         (case xs of
+            M.PairT _ x
+              -> do f <- M.force tf
+                    f z x)
 
 -- ==== Module-specific: translated bindings from Lists ====
 
@@ -207,12 +99,12 @@ reverseAccM xs
   = do (M.tick :: M.MemoristM ())
        let rev arg0 acc
              = do (M.tick :: M.MemoristM ())
-                  matched' <- M.force arg0
-                  case matched' of
-                    L.NilT -> M.force acc
-                    L.ConsT y ys
-                      -> do arg3 <- M.lazy (pure (L.ConsT y acc))
-                            rev ys arg3
+                  matched <- M.force arg0
+                  (case matched of
+                     L.NilT -> M.force acc
+                     L.ConsT y ys
+                       -> do arg3 <- M.lazy (pure (L.ConsT y acc))
+                             rev ys arg3)
        arg1 <- M.lazy (pure L.NilT)
        rev xs arg1
 
@@ -221,22 +113,22 @@ appendM ::
   M.Th (L.ListT a) -> M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
 appendM arg0 ys
   = do (M.tick :: M.MemoristM ())
-       matched' <- M.force arg0
-       case matched' of
-         L.NilT -> M.force ys
-         L.ConsT x xs -> L.ConsT x <$> M.lazy (appendM xs ys)
+       matched <- M.force arg0
+       (case matched of
+          L.NilT -> M.force ys
+          L.ConsT x xs -> L.ConsT x <$> M.lazy (appendM xs ys))
 
 reverseNaiveM ::
   forall (a :: Type). M.Th (L.ListT a) -> M.MemoristM (L.ListT a)
 reverseNaiveM arg0
   = do (M.tick :: M.MemoristM ())
-       matched' <- M.force arg0
-       case matched' of
-         L.NilT -> pure L.NilT
-         L.ConsT x xs
-           -> do arg0' <- M.lazy (reverseNaiveM xs)
-                 arg1 <- M.lazy (L.ConsT x <$> M.lazy (pure L.NilT))
-                 appendM arg0' arg1
+       matched <- M.force arg0
+       (case matched of
+          L.NilT -> pure L.NilT
+          L.ConsT x xs
+            -> do arg0' <- M.lazy (reverseNaiveM xs)
+                  arg1 <- M.lazy (L.ConsT x <$> M.lazy (pure L.NilT))
+                  appendM arg0' arg1)
 
 concatRightM ::
   forall (a :: Type).
@@ -274,14 +166,14 @@ takeM n arg0
        if nValue <= (0 :: Int) then
            pure L.NilT
        else
-           do matched' <- M.force arg0
-              case matched' of
-                L.NilT -> pure L.NilT
-                L.ConsT x xs
-                  -> L.ConsT x
-                       <$>
-                         (do arg4 <- M.lazy (pure (nValue - (1 :: Int)))
-                             M.lazy (takeM arg4 xs))
+           do matched <- M.force arg0
+              (case matched of
+                 L.NilT -> pure L.NilT
+                 L.ConsT x xs
+                   -> L.ConsT x
+                        <$>
+                          (do arg4 <- M.lazy (pure (nValue - (1 :: Int)))
+                              M.lazy (takeM arg4 xs)))
 
 repeatM :: forall (a :: Type). M.Th a -> M.MemoristM (L.ListT a)
 repeatM x
@@ -298,14 +190,14 @@ replicateM n x
 secondM :: forall (a :: Type). M.Th (L.ListT a) -> M.MemoristM a
 secondM arg0
   = do (M.tick :: M.MemoristM ())
-       matched' <- M.force arg0
-       case matched' of
-         L.ConsT _ field0
-           -> do matched'' <- M.force field0
-                 case matched'' of
-                   L.ConsT x _ -> M.force x
-                   _ -> error "source pattern match failure"
-         _ -> error "source pattern match failure"
+       matched <- M.force arg0
+       (case matched of
+          L.ConsT _ field0
+            -> do matched' <- M.force field0
+                  (case matched' of
+                     L.ConsT x _ -> M.force x
+                     _ -> error "source pattern match failure")
+          _ -> error "source pattern match failure")
 
 streamM ::
   forall (t :: Type). Num t => M.Th t -> M.MemoristM (L.ListT t)

@@ -51,12 +51,6 @@ sameGuard _ | y <- (shared :: Int) = (shared :: Int, y)
 different :: t -> (Int, Integer)
 different _ | y <- (shared :: Integer) = (shared :: Int, y)
 
-localDictionaries :: t -> (Int, (Int, Integer))
-localDictionaries _ =
-    let value :: Num a => a
-        value = work 5
-    in case (value :: Int) of y -> (value :: Int, (y, value :: Integer))
-
 empty :: a -> [b]
 empty _ = []
 
@@ -66,8 +60,3 @@ sharedEmpty = empty (1 :: Int)
 polymorphic :: t -> ([Int], [Bool])
 polymorphic _ = case (sharedEmpty :: [Int]) of
     ints -> case (sharedEmpty :: [Bool]) of bools -> (ints, bools)
-
-localPolymorphic :: t -> ([Int], [Bool])
-localPolymorphic x = let values = empty x in
-    case (values :: [Int]) of
-        ints -> case (values :: [Bool]) of bools -> (ints, bools)

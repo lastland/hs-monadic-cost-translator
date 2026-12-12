@@ -5,13 +5,22 @@ module Cost.Translate.Frontend.Gates
     , locatedAt
     , checkRecursiveValues
     , checkSourceExtensions
+    , checkFailureApplications
+    , literalErrorMessage
+    , checkLocalValueBindings
     ) where
 
-import Control.Monad (unless, when)
-import Cost.Translate.Frontend.Syntax (arity)
+import Control.Monad (unless, void, when)
+import Cost.Translate.Builtins (ValueBuiltin (ErrorValue), builtinValue)
+import Cost.Translate.Callable (expressions, spine)
+import Cost.Translate.Frontend.Syntax (arity, collect)
+import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import GHC
+import GHC.Data.FastString (unpackFS)
 import GHC.Driver.Session (xopt)
 import GHC.LanguageExtensions.Type qualified as Extension
+import GHC.Tc.Utils.TcType (tcSplitSigmaTy)
 import GHC.Types.Basic (RecFlag (..))
 import GHC.Utils.Outputable
     ( SDocContext (sdocSuppressUniques)
@@ -26,6 +35,38 @@ checkImport located =
     unless
         (moduleNameString (unLoc (ideclName (unLoc located))) == "Prelude")
         $ locatedAt (getLocA located) (Left "unsupported import")
+
+checkFailureApplications :: HsGroup GhcRn -> Either String ()
+checkFailureApplications group = mapM_ check (expressions group)
+    where
+        check located = case unLoc located of
+            HsApp {} -> uncurry (application located) (spine located)
+            OpApp _ left operator right ->
+                application located operator [left, right]
+            _ -> Right ()
+        application located function arguments = case unLoc function of
+            HsVar _ name
+                | builtinValue (unLoc name) == Just ErrorValue ->
+                    void (literalErrorMessage (getLocA located) arguments)
+            _ -> Right ()
+
+literalErrorMessage :: SrcSpan -> [LHsExpr GhcRn] -> Either String String
+literalErrorMessage site arguments = case arguments of
+    message : _ | Just text <- literalString message -> Right text
+    _ ->
+        locatedAt site $
+            Left
+                "error supports only directly applied string-literal messages;\
+                \ computed [Char] messages are unsupported"
+
+literalString :: LHsExpr GhcRn -> Maybe String
+literalString located = case unLoc located of
+    HsLit _ (HsString _ text) -> Just (unpackFS text)
+    HsOverLit _ literal
+        | HsIsString _ text <- ol_val literal -> Just (unpackFS text)
+    HsPar _ nested -> literalString nested
+    ExprWithTySig _ nested _ -> literalString nested
+    _ -> Nothing
 
 checkDeclaration :: LHsDecl GhcPs -> Either String ()
 checkDeclaration located = case unLoc located of
@@ -80,3 +121,27 @@ checkSourceExtensions file summary =
                    \ are unsupported"
             )
         )
+
+checkLocalValueBindings ::
+    Map.Map Name Type -> HsGroup GhcRn -> Either String ()
+checkLocalValueBindings inferred group =
+    mapM_
+        check
+        [ name
+        | L _ (FunBind _ name matches) <- collect group :: [LHsBind GhcRn]
+        , unLoc name `Set.notMember` topLevel
+        , arity matches == 0
+        ]
+    where
+        topLevel =
+            Set.fromList $
+                collectHsValBinders CollNoDictBinders (hs_valds group)
+        check name =
+            locatedAt (getLocA name) $ case Map.lookup (unLoc name) inferred of
+                Nothing -> Left "missing inferred type for local value binding"
+                Just ty ->
+                    let (variables, predicates, _) = tcSplitSigmaTy ty
+                     in unless (null variables && null predicates) $
+                            Left
+                                "polymorphic or constrained local value\
+                                \ bindings are unsupported"

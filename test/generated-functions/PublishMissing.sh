@@ -8,6 +8,10 @@ fi
 for argument do
     case "$argument" in
         */.cost-translate-*/Generated.hs)
+            if [ -n "${FUNCTION_SPECIMEN_HELPER:-}" ]; then
+                sandbox=$(dirname "$(dirname "$argument")")
+                cp "$FUNCTION_SPECIMEN_HELPER" "$sandbox/OriginHelper.hs" || exit 1
+            fi
             cp "$FUNCTION_SPECIMEN_OUTPUT" "$argument" || exit 1
             printf '%s\n' "$argument" >> "$FUNCTION_SPECIMEN_LOG"
             ;;

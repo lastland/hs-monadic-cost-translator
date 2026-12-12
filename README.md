@@ -53,10 +53,23 @@ QC.quickCheck $ \(x :: Int) -> M.fromPure1 doubleM x `M.exactly` \_ _ -> (1 :: I
   `Demand`, `LBoundDemand`, `DemandArb`, `ReprDemand`, and `ReprDemandArb` instances. Generated
   `gen<Type>Demand` and `shrink<Type>Demand` helpers bound demand depth by an integer budget so
   random demand generation terminates even on infinite structures.
-- **Sharing boundary**: Local `let`/`where` bindings, arguments, and constructor fields share
-  thunks across uses. Top-level zero-argument values (`seedM :: M.MemoristM Int`) remain uncached
-  `MemoristM` actions so top-level functions stay directly callable without an environment
-  record ([`examples/Shared.hs`](examples/Shared.hs)).
+- **Selected support**: Generated modules include Scalar, Foldable, and datatype-demand
+  support only when their declarations need it. Runtime `Char` instances are emitted when
+  local datatype fields or retained source uses require a Char representation; scalar Char
+  comparisons and Char-valued type indices alone do not request those instances.
+  A Char-free polymorphic module can accept caller-built Char thunks, but converting a
+  later client-only `Box Char` needs an explicit runtime Char instance provider. Outputs
+  from distinct sources without Char representation dependencies can be imported together
+  with such a provider.
+  Two outputs that each require Char still define conflicting runtime orphan instances.
+- **Sharing boundary**: Monomorphic non-recursive local `let`/`where` value bindings, arguments,
+  and constructor fields share thunks across uses. Repeated references to the same local value
+  binder reuse its `M.lazy` thunk, whereas a separate local alias binding allocates its own thunk,
+  and strict local bindings (`let !x = ...`) force to weak head normal form before continuing.
+  Top-level zero-argument values (`seedM :: M.MemoristM Int`, as well as generalized actions such
+  as `sharedM :: (Eq a, Scalar a, Num a) => M.MemoristM a`) remain uncached `MemoristM` actions so
+  top-level functions stay directly callable without an environment record
+  ([`examples/Shared.hs`](examples/Shared.hs)).
 - **Verification gate**: `stack run cost-translate -- SOURCE.hs OUTPUT.hs` names the generated
   module after `OUTPUT`'s base name (must be an uppercase Haskell module name), logs to
   `OUTPUT.hs.log`, and typechecks a staged candidate with `ghc -fno-code` against `MemoristANT`
@@ -74,40 +87,54 @@ QC.quickCheck $ \(x :: Int) -> M.fromPure1 doubleM x `M.exactly` \_ _ -> (1 :: I
   `Prelude` functions (such as `(++)`, `take`, `reverse`, `abs`, and `not`) in the source module.
 - **Supported constructs**: Plain `data` types (recursive, non-regular, higher-kinded, record,
   infix), multi-equation functions, guards and pattern guards, `case`, `if`, `let`/`where`,
-  named local functions with captures, non-recursive value bindings (including `let !x = ...`),
-  named callbacks, prefix partial application, composition (`.`), pairs, and `()`.
+  named local functions with captures (including polymorphic and constrained positive-arity
+  functions), monomorphic non-recursive local value bindings (including `let !x = ...`),
+  top-level zero-argument value actions, named callbacks, prefix partial application,
+  composition (`.`), pairs, and `()`.
+- **Local value bindings**: Zero-argument `let`/`where` value bindings are allowed when their
+  inferred types introduce no fresh quantified type variables or local class constraints.
+  Monomorphic locals may refer to outer in-scope type variables and use an enclosing function's
+  constraints (such as `let y = keep x` inside `foo :: a -> (a, a)`) while sharing one thunk.
+  Locally polymorphic or constrained zero-argument value bindings are rejected with a
+  source-located diagnostic before pruning—even when unused, in a dead branch, or left
+  unannotated and used at one concrete type (for example, an unannotated `let xs = []` or
+  `let unused = error "msg"` that GHC generalizes). Named positive-arity local functions and
+  top-level zero-argument values may still be polymorphic or constrained.
 - **Scalar comparisons and strict operators**: Arithmetic and comparison operators force both
   operands, whereas `&&` and `||` short-circuit. `cost-translate` restricts `Eq`/`Ord`
   comparisons to primitive scalars (`Int`, `Integer`, `Bool`, `Float`, `Double`, `Char`, `()`) or
   `Scalar`-constrained type variables so comparisons never observe thunk metadata.
+- **Failures**: `error "message"` and `undefined` are supported. Error messages must be string
+  literals; parentheses and type annotations are allowed. Computed `[Char]` messages are
+  rejected with a source-located diagnostic. Unused arguments, fields, and branches stay lazy.
 - **Unsupported**: Lambdas, operator sections, `$`, `deriving`, `newtype`, type synonyms, user
   typeclasses/instances, strict fields, existential/constrained/indexed GADTs, destructuring
-  pattern bindings, irrefutable patterns, recursive zero-argument value bindings (tying the
-  knot), point-free function aliases without static arity, unsaturated non-nullary constructors,
-  record updates, list comprehensions/ranges, tuples beyond pairs, and
-  `Strict`/`StrictData`/`RebindableSyntax`.
+  pattern bindings, irrefutable patterns, locally polymorphic or constrained zero-argument value
+  bindings, recursive zero-argument value bindings (tying the knot), point-free function aliases
+  without static arity, unsaturated non-nullary constructors, record updates, list
+  comprehensions/ranges, tuples beyond pairs, and `Strict`/`StrictData`/`RebindableSyntax`.
 
 ## Codebase Guide
 
 - `app/` — CLI entry point (`app/Main.hs`).
 - `public/` — Public library facade (`Cost.Translate`).
-- `src/Cost/` — Staging, verification, and atomic publication (`Publication.hs`), plus the
+- `src/Cost/` — Verification and atomic publication (`Publication.hs`), plus the
   translator pipeline in `src/Cost/Translate/`:
   - `Frontend.hs`, `Frontend/` — GHC API session (`noBackend`), semantic gates, name resolution,
-    and expression/pattern lowering from renamed syntax.
-  - `Datatypes.hs`, `Datatypes/`, `Kinds/` — `*T`/`*D` types, conversions, higher-kinded lifting,
+    monomorphic local-value lowering (`Frontend/LocalValues.hs`), and expression/pattern lowering
+    from renamed syntax.
+  - `Builtins.hs` — Compiler-identity registry for supported types, classes, and values.
+  - `Datatypes/`, `Kinds/` — `*T`/`*D` types, conversions, higher-kinded lifting,
     and budget-bounded demand generators.
-  - `Sharing/`, `Specialize/` — Thunk allocation, polymorphic and dictionary-sensitive local
-    sharing, and specialization.
   - `Validation.hs`, `Callable.hs`, `Primitive.hs`, `Foldable.hs` — Core scalar-comparison
     checks, calling-convention adapters, scalar operators, and `FoldableT`.
   - `Output/`, `Pretty.hs` — Direct GHC `GhcPs` AST construction and single-pass pretty-printing.
 - `examples/` — Pure Haskell sources paired with checked-in `*M.hs` translations
   ([examples guide](examples/README.md)).
 - `hs-pbt/` — Pinned external `MemoristANT` runtime submodule ([runtime contract](docs/runtime.md)).
-- `test/` — Reference value/cost test suite (`test/cases/`), static fixture-policy checks
-  ([reference-policy specimens](test/reference-policy/README.md)), runtime-allocator checks, and
-  Python policy tests.
+- `test/` — Reference value/cost test suite (`test/cases/`), grammar-based property tests,
+  static fixture-policy checks ([reference-policy specimens](test/reference-policy/README.md)),
+  runtime-allocator checks, and Python policy tests.
 - `integration/` — Separate Stack project with external-runtime feasibility probes and runtime
   behavior suites.
 - `scripts/` and `docs/` — Validation/test scripts, [source-check policy](docs/source-policy.md),
@@ -122,8 +149,9 @@ QC.quickCheck $ \(x :: Int) -> M.fromPure1 doubleM x `M.exactly` \_ _ -> (1 :: I
   run the Stack suites via `scripts/stack-test.sh`:
 
 ```sh
-sh scripts/stack-test.sh  # passing reference cases + infrastructure
+sh scripts/stack-test.sh  # passing reference cases, property tests, and infrastructure
 sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="double"
+sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="grammar-properties"
 sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="--all-references"
 sh scripts/stack-test.sh --stack-yaml integration/stack.yaml cost-translate-integration
 ```

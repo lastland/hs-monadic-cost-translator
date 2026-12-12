@@ -8,39 +8,17 @@ module Cost.Translate.Primitive
     , primitiveBody
     ) where
 
+import Cost.Translate.Builtins (Primitive (..), ValueBuiltin (..), builtinValue)
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Output qualified as O
 import GHC
-import GHC.Builtin.Names qualified as Builtin
-import GHC.Types.Name (getOccString, nameModule_maybe)
 
-data Primitive = StrictOperator String | Conjunction | Disjunction
 data Destination = Returning | Branching O.Expr O.Expr
 
 primitive :: Name -> Maybe Primitive
-primitive name
-    | from classes "&&" = Just Conjunction
-    | from classes "||" = Just Disjunction
-    | from modules occurrence = Just (StrictOperator operator)
-    | otherwise = Nothing
-    where
-        occurrence = getOccString name
-        from origins symbol =
-            occurrence == symbol && maybe False (`elem` origins) origin
-        origin = nameModule_maybe name
-        classes =
-            [ Builtin.gHC_CLASSES
-            , Builtin.mkGhcInternalModule_ (mkModuleName "GHC.Internal.Classes")
-            ]
-        named = ["div", "mod", "quot", "rem"]
-        operator
-            | occurrence `elem` named = "Prelude." ++ occurrence
-            | otherwise = occurrence
-        modules
-            | occurrence `elem` ["+", "-", "*"] = [Builtin.gHC_INTERNAL_NUM]
-            | occurrence `elem` ["==", "/=", "<", ">", "<=", ">="] = classes
-            | occurrence `elem` ("/" : named) = [Builtin.gHC_INTERNAL_REAL]
-            | otherwise = []
+primitive name = case builtinValue name of
+    Just (BinaryPrimitive operation) -> Just operation
+    _ -> Nothing
 
 primitiveAdapter :: Name -> Maybe O.Expr
 primitiveAdapter name = do
@@ -80,13 +58,12 @@ binaryCall located = case unLoc located of
 primitiveBody ::
     Primitive -> Destination -> (String, O.Expr) -> (String, O.Expr) -> O.Expr
 primitiveBody operation destination (x, left) (y, right) =
-    O.doE [O.bind x (force left)] $ case operation of
+    O.doE [O.bind x (O.force left)] $ case operation of
         StrictOperator operator ->
-            O.doE [O.bind y (force right)] (value (O.op operator lhs rhs))
-        Conjunction -> action (O.ifE lhs (force right) (O.ret (O.v "False")))
-        Disjunction -> action (O.ifE lhs (O.ret (O.v "True")) (force right))
+            O.doE [O.bind y (O.force right)] (value (O.op operator lhs rhs))
+        Conjunction -> action (O.ifE lhs (O.force right) (O.ret (O.v "False")))
+        Disjunction -> action (O.ifE lhs (O.ret (O.v "True")) (O.force right))
     where
-        force thunk = O.call "M.force" [thunk]
         lhs = O.v x
         rhs = O.v y
         value result = case destination of

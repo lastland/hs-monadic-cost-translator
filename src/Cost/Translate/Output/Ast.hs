@@ -6,13 +6,15 @@ module Cost.Translate.Output.Ast
     , Stmt
     , Binder
     , rdr
+    , preludeVar
     , nameParts
     ) where
 
 import Data.Char (isUpper)
 import GHC hiding (Pat, Stmt)
-import GHC.Types.Name.Occurrence (NameSpace, mkOccName)
-import GHC.Types.Name.Reader (mkRdrQual, mkRdrUnqual)
+import GHC.Builtin.Names (pRELUDE)
+import GHC.Types.Name.Occurrence (NameSpace, mkOccName, mkVarOcc)
+import GHC.Types.Name.Reader (mkOrig, mkRdrQual, mkRdrUnqual)
 
 type Expr = LHsExpr GhcPs
 type Ty = LHsType GhcPs
@@ -25,6 +27,9 @@ rdr :: NameSpace -> String -> RdrName
 rdr ns text = case nameParts text of
     (Just qualifier, occ) -> mkRdrQual qualifier (mkOccName ns occ)
     (Nothing, occ) -> mkRdrUnqual (mkOccName ns occ)
+
+preludeVar :: String -> Expr
+preludeVar = nlHsVar . mkOrig pRELUDE . mkVarOcc
 
 nameParts :: String -> (Maybe ModuleName, String)
 nameParts text = case break (== '.') text of

@@ -49,9 +49,9 @@ probes = concatMap pairChecks
         left <- if leftDemand s then toInteger <$> M.force a else pure 0
         right <- if rightDemand s then M.force b else pure 0
         pure (left + right)
-    , snapshot "dictionaries/identities-and-local-freshness" (const numericIdentities)
+    , snapshot "dictionaries/top-level-identities" (const numericIdentities)
     , scalarSource "polymorphic/repeated" polymorphicSource polymorphicProgram
-    , snapshot "polymorphic/identities-and-local-freshness" (const polymorphicIdentities)
+    , snapshot "polymorphic/top-level-identities" (const polymorphicIdentities)
     , scalarSource "empty/ignored-bottom" (const (length (Source.empty (undefined :: Int) :: [Bool]))) $ \_ -> do
         value <- M.fromPure1 emptyM (undefined :: Int)
         lengthList (value :: L.ListT Bool)
@@ -113,8 +113,7 @@ pairResources make =
 numericSource :: Sample -> Int
 numericSource s = repeats s *
     (uncurry (+) (Source.sameCase ()) + uncurry (+) (Source.sameGuard ()) +
-     (let (a, b) = Source.different () in a + fromInteger b) +
-     (let (a, (b, c)) = Source.localDictionaries () in a + b + fromInteger c))
+     (let (a, b) = Source.different () in a + fromInteger b))
 
 numericProgram :: Sample -> M.MemoristM Int
 numericProgram s = do
@@ -125,12 +124,7 @@ numericProgram s = do
         M.PairT c d <- differentM unit
         cv <- M.force c
         dv <- M.force d
-        M.PairT e rest <- localDictionariesM unit
-        ev <- M.force e
-        M.PairT f g <- M.force rest
-        fv <- M.force f
-        gv <- M.force g
-        pure (a + b + cv + fromInteger dv + ev + fv + fromInteger gv)
+        pure (a + b + cv + fromInteger dv)
     pure (sum totals)
 
 numericIdentities :: [Bool]
@@ -139,29 +133,17 @@ numericIdentities = M.value (M.eval1 $ do
     M.PairT a b <- sameCaseM unit
     M.PairT c d <- sameGuardM unit
     M.PairT e f <- differentM unit
-    M.PairT g rest <- localDictionariesM unit
-    M.PairT h i <- M.force rest
-    M.PairT j _ <- localDictionariesM unit
     pure [M.tname a == M.tname b, M.tname a == M.tname c, M.tname c == M.tname d,
-          M.tname a == M.tname e, M.tname e /= M.tname f,
-          M.tname g == M.tname h, M.tname g /= M.tname i,
-          M.tname g /= M.tname a, M.tname g /= M.tname j])
+          M.tname a == M.tname e, M.tname e /= M.tname f])
 
 polymorphicSource :: Sample -> Int
 polymorphicSource s = repeats s *
-    (let (a, b) = Source.polymorphic ()
-         (c, d) = Source.localPolymorphic (undefined :: Int)
-     in length a + length b + length c + length d)
+    (let (a, b) = Source.polymorphic () in length a + length b)
 
 polymorphicProgram :: Sample -> M.MemoristM Int
 polymorphicProgram s = do
     unit <- M.lazy (error "polymorphic empty forced its input" :: M.MemoristM ())
-    totals <- replicateM (repeats s) $ do
-        top <- polymorphicM unit
-        localPair <- localPolymorphicM unit
-        a <- observeEmptyPair top
-        b <- observeEmptyPair localPair
-        pure (a + b)
+    totals <- replicateM (repeats s) (polymorphicM unit >>= observeEmptyPair)
     pure (sum totals)
 
 observeEmptyPair :: M.PairT (L.ListT Int) (L.ListT Bool) -> M.MemoristM Int
@@ -179,7 +161,4 @@ polymorphicIdentities = M.value (M.eval1 $ do
     unit <- M.lazy (pure ())
     M.PairT a b <- polymorphicM unit
     M.PairT c _ <- polymorphicM unit
-    M.PairT d e <- localPolymorphicM unit
-    M.PairT f _ <- localPolymorphicM unit
-    pure [M.tname a == M.tname b, M.tname a == M.tname c,
-          M.tname d == M.tname e, M.tname d /= M.tname a, M.tname d /= M.tname f])
+    pure [M.tname a == M.tname b, M.tname a == M.tname c])

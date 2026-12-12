@@ -1,15 +1,20 @@
 module Main (main) where
 
 import Control.Monad (forM_, unless, when)
-import CapturedKeySharing (checkCapturedKeySharing)
+import BuiltinChecks (checkBuiltinSupport, checkBuiltinIdentities)
+import BuiltinCharChecks (checkBuiltinChar)
 import ClosedLocalComparisonChecks (checkClosedLocalComparisons)
 import Cost.Translate (translateFile)
 import Data.List (intercalate, isInfixOf, isPrefixOf, nub)
 import FixturePolicy (checkFixturePolicy)
+import FailureChecks (checkFailures)
 import GeneratedConstruction (checkGeneratedConstructionSpecimens)
 import GeneratedFunctions (checkGeneratedFunctionSpecimens)
+import GrammarProperties (checkGrammarProperties)
+import HygieneChecks (checkNameHygiene)
+import LocalValueChecks (checkLocalValues)
+import ModuleNameChecks (checkModuleNames)
 import Paths_cost_translate (getDataFileName)
-import ProducerSharing (checkProducerSharing)
 import ReferencePolicy (checkReferencePolicyTests, diagnosticFixtures, discoverReferenceCases)
 import ReferenceExecution (runReferences)
 import ReferenceSelectionTests (checkReferenceSelection, checkReferenceListing)
@@ -36,30 +41,42 @@ data Group
     | Diagnostics
     | WholeModuleFailure
     | GeneratedModuleNameDiagnostic
+    | ModuleNames
     | TestSelection
     | FixturePolicy
     | ReferenceHarness
     | GeneratedFunctions
     | GeneratedConstruction
     | RuntimeAllocator
-    | ProducerSharing
-    | CapturedKeySharing
     | SourceScope
+    | NameHygiene
+    | BuiltinSupport
+    | BuiltinIdentities
+    | BuiltinChar
+    | Failures
+    | LocalValues
+    | GrammarProperties
 
 groupName :: Group -> String
 groupName (Semantic label _) = label
 groupName Diagnostics = "diagnostics"
 groupName WholeModuleFailure = "whole-module-failure"
 groupName GeneratedModuleNameDiagnostic = "generated-module-name-diagnostic"
+groupName ModuleNames = "module-names"
 groupName TestSelection = "test-selection"
 groupName FixturePolicy = "fixture-policy"
 groupName ReferenceHarness = "reference-harness"
 groupName GeneratedFunctions = "generated-functions"
 groupName GeneratedConstruction = "generated-construction"
 groupName RuntimeAllocator = "runtime-allocator"
-groupName ProducerSharing = "opaque-producer-sharing"
-groupName CapturedKeySharing = "captured-key-sharing"
 groupName SourceScope = "source-scope"
+groupName NameHygiene = "name-hygiene"
+groupName BuiltinSupport = "builtin-support"
+groupName BuiltinIdentities = "builtin-identities"
+groupName BuiltinChar = "builtin-char"
+groupName Failures = "failures"
+groupName LocalValues = "local-values"
+groupName GrammarProperties = "grammar-properties"
 
 main :: IO ()
 main = do
@@ -72,7 +89,7 @@ main = do
     arguments <- getArgs
     cases <- discoverReferenceCases
     let registry = map (uncurry Semantic) cases ++
-            [Diagnostics, WholeModuleFailure, GeneratedModuleNameDiagnostic, TestSelection, FixturePolicy, ReferenceHarness, GeneratedFunctions, GeneratedConstruction, RuntimeAllocator, ProducerSharing, CapturedKeySharing, SourceScope]
+            [Diagnostics, WholeModuleFailure, GeneratedModuleNameDiagnostic, ModuleNames, TestSelection, FixturePolicy, ReferenceHarness, GeneratedFunctions, GeneratedConstruction, RuntimeAllocator, SourceScope, NameHygiene, BuiltinSupport, BuiltinIdentities, BuiltinChar, Failures, LocalValues, GrammarProperties]
         inventory = referenceCases cases
         modes = [("--success", Success), ("--known-failures", KnownFailures), ("--all-references", AllReferences)]
         options = "--list-reference-cases" : map fst modes
@@ -119,10 +136,9 @@ isSemantic _ = False
 needsReferenceEnvironment :: Group -> Bool
 needsReferenceEnvironment Semantic{} = True
 needsReferenceEnvironment ReferenceHarness = True
+needsReferenceEnvironment ModuleNames = True
 needsReferenceEnvironment GeneratedFunctions = True
 needsReferenceEnvironment GeneratedConstruction = True
-needsReferenceEnvironment ProducerSharing = True
-needsReferenceEnvironment CapturedKeySharing = True
 needsReferenceEnvironment SourceScope = True
 needsReferenceEnvironment _ = False
 
@@ -131,6 +147,7 @@ runGroup _ Semantic{} = fail "internal error: semantic group bypassed per-source
 runGroup _ Diagnostics = checkDiagnostics
 runGroup _ WholeModuleFailure = checkWholeModuleFailure
 runGroup _ GeneratedModuleNameDiagnostic = checkGeneratedModuleNameDiagnostic
+runGroup environment ModuleNames = requireEnvironment environment >>= checkModuleNames
 runGroup _ TestSelection = checkTestSelection
 runGroup _ FixturePolicy = checkFixturePolicy >> checkReferencePolicyTests
 runGroup environment ReferenceHarness = do
@@ -144,9 +161,14 @@ runGroup environment GeneratedConstruction = do
     checkGeneratedConstructionSpecimens
     requireEnvironment environment >>= checkGeneratedConstructionLifecycle
 runGroup _ RuntimeAllocator = checkRuntimeAllocator
-runGroup environment ProducerSharing = requireEnvironment environment >>= checkProducerSharing
-runGroup environment CapturedKeySharing = requireEnvironment environment >>= checkCapturedKeySharing
 runGroup environment SourceScope = requireEnvironment environment >>= checkSourceScopeLifecycle
+runGroup _ NameHygiene = checkNameHygiene
+runGroup _ BuiltinSupport = checkBuiltinSupport
+runGroup _ BuiltinIdentities = checkBuiltinIdentities
+runGroup _ BuiltinChar = checkBuiltinChar
+runGroup _ Failures = checkFailures
+runGroup _ LocalValues = checkLocalValues
+runGroup _ GrammarProperties = checkGrammarProperties
 
 requireEnvironment :: Maybe ReferenceEnvironment -> IO ReferenceEnvironment
 requireEnvironment = maybe (fail "internal error: reference environment was not prepared") pure

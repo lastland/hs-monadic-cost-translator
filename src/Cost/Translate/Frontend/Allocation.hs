@@ -6,18 +6,16 @@ module Cost.Translate.Frontend.Allocation
     , assignFields
     , assignPrimed
     , assignBindingNames
-    , assignSpecializations
     , freshPrimed
-    , simpleIdentifier
     , fixedReservedNames
     ) where
 
-import Data.Char (isAlpha, isAlphaNum)
-import Data.List (mapAccumL)
+import Cost.Translate.Names (reservedNames, simpleIdentifier)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import GHC (Name)
 import GHC.Types.Name (getOccString)
+import GHC.Types.Name.Occurrence (isVarOcc, occNameString)
 
 assignBinders ::
     Set.Set String -> [Name] -> (Map.Map Name String, Set.Set String)
@@ -128,26 +126,6 @@ assignBindingNames suffix locals = go Map.empty
             where
                 name = freshPrimed used (sourceBase locals source ++ suffix)
 
-assignSpecializations ::
-    Map.Map Name String ->
-    Set.Set String ->
-    [(Name, [a])] ->
-    (Map.Map Name [(a, String)], Set.Set String)
-assignSpecializations locals = go Map.empty
-    where
-        go assigned used [] = (assigned, used)
-        go assigned used ((source, types) : rest) =
-            go (Map.insert source names assigned) used' rest
-            where
-                indexed = zip [0 :: Int ..] types
-                (used', names) = mapAccumL allocate used indexed
-                allocate occupied (index, ty) =
-                    let name =
-                            freshPrimed
-                                occupied
-                                (sourceBase locals source ++ show index)
-                     in (Set.insert name occupied, (ty, name))
-
 freshNumbered :: Set.Set String -> String -> Int -> (String, Int)
 freshNumbered used prefix number =
     (freshPrimed used (prefix ++ show number), number + 1)
@@ -164,47 +142,6 @@ freshPrimed used base = choose (0 :: Int)
 sourceBase :: Map.Map Name String -> Name -> String
 sourceBase locals source = Map.findWithDefault "local" source locals
 
-simpleIdentifier :: String -> Bool
-simpleIdentifier (initial : rest) =
-    (isAlpha initial || initial == '_')
-        && all valid rest
-    where
-        valid character = isAlphaNum character || character `elem` "_'"
-simpleIdentifier [] = False
-
 fixedReservedNames :: Set.Set String
 fixedReservedNames =
-    Set.fromList
-        [ "M"
-        , "L"
-        , "Source"
-        , "ML"
-        , "Reflection"
-        , "TypeLits"
-        , "NE"
-        , "QC"
-        , "Void"
-        , "error"
-        , "negate"
-        , "pure"
-        , "Proxy"
-        , "sharedAt"
-        , "sharedAtBy"
-        , "foldrT"
-        , "foldlT"
-        , "concatMapT"
-        , "operand"
-        , "condition"
-        , "guardResult"
-        , "matched"
-        , "mapThunk"
-        , "mapListT"
-        , "id"
-        , "a"
-        , "b"
-        , "f"
-        , "ta"
-        , "tb"
-        , "tf"
-        , "tx"
-        ]
+    Set.map occNameString (Set.filter isVarOcc reservedNames)

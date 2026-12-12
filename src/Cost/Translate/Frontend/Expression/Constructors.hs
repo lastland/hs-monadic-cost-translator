@@ -6,6 +6,12 @@ module Cost.Translate.Frontend.Expression.Constructors
 import Control.Applicative ((<|>))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, modify', runStateT)
+import Cost.Translate.Builtins
+    ( ValueBuiltin (Negation)
+    , builtinValue
+    , consTarget
+    , nilTarget
+    )
 import Cost.Translate.Callable (emitCallable, isComposition, spine)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Arguments
@@ -83,8 +89,9 @@ callable env render expr = case unLoc expr of
 
 negated :: Env -> Render -> Recognize
 negated env render expr = case unLoc expr of
-    NegApp _ nested _ ->
-        Just (negatedAction <$> subAction env render nested)
+    NegApp _ nested (SyntaxExprRn (HsVar _ name))
+        | builtinValue (unLoc name) == Just Negation ->
+            Just (negatedAction <$> subAction env render nested)
     _ -> Nothing
 
 subAction :: Env -> Render -> LHsExpr GhcRn -> Build O.Expr
@@ -101,17 +108,18 @@ node env render expr = case constructorSite (constructorResolver env) expr of
         Just (lift (Left "record construction field layout mismatch"))
     Nothing -> Nothing
     where
-        list [] = pure (O.ret (O.v "L.NilT"))
+        list [] = pure (O.ret (O.v nilTarget))
         list (x : xs) = do
             headField <- child x
-            tailAction <- list xs
-            pure (construct "L.ConsT" [headField, Fresh (lazyThunk tailAction)])
-        fieldPlan = maybe (pure (Fresh (lazyThunk absent))) child
-        absent = O.ret (failureExpr "source missing record field")
+            tailBody <- list xs
+            pure
+                (construct consTarget [headField, Fresh (O.lazyThunk tailBody)])
+        fieldPlan = maybe (pure (Fresh (O.lazyThunk absent))) child
+        absent = O.ret (O.failureExpr "source missing record field")
         child field
             | Just thunk <- reuseThunk env field = pure (Reused thunk)
             | Just build <- wrapped env (node env render) field =
-                Fresh . lazyThunk <$> build
+                Fresh . O.lazyThunk <$> build
             | otherwise = do
                 FieldAction {prerequisites, actionBody, inlineAction} <-
                     fieldAction
@@ -121,11 +129,11 @@ node env render expr = case constructorSite (constructorResolver env) expr of
                         field
                 let name = plannedAction env (fieldActionKey field)
                     definition = O.val name [] actionBody
-                    allocate = lazyThunk (O.v name)
+                    allocate = O.lazyThunk (O.v name)
                 Fresh <$> case prerequisites of
                     _
                         | inlineAction ->
-                            pure (O.doE prerequisites (lazyThunk actionBody))
+                            pure (O.doE prerequisites (O.lazyThunk actionBody))
                     [] -> allocate <$ modify' (definition :)
                     before ->
                         pure (O.doE (before ++ [O.letS [definition]]) allocate)

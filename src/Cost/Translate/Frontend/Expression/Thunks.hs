@@ -3,12 +3,8 @@ module Cost.Translate.Frontend.Expression.Thunks
     , emitLiteral
     , annotateAction
     , reuseThunk
-    , scopedAnnotation
     , suspendArgument
     , lazyArguments
-    , lazyThunk
-    , failureExpr
-    , tick
     , unsupportedExpression
     , unsupportedCall
     , negatedAction
@@ -20,11 +16,13 @@ module Cost.Translate.Frontend.Expression.Thunks
 import Control.Monad (guard)
 import Control.Monad.Trans.Class (MonadTrans (lift))
 import Control.Monad.Trans.Identity (IdentityT (..))
+import Cost.Translate.Builtins (ValueBuiltin (..), builtinValue, nilTarget)
+import Cost.Translate.Frontend.Allocation (freshPrimed)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Gates (locatedAt)
+import Cost.Translate.Frontend.Match.Fallback (freeTerms)
 import Cost.Translate.Frontend.NamePlan (plannedOperands)
 import Cost.Translate.Frontend.Resolve
-import Cost.Translate.Frontend.Signatures (monadicType)
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (Destination, primitiveBody, saturatedPrimitive)
@@ -35,43 +33,46 @@ import Cost.Translate.Typed
     )
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
+import Data.Set qualified as Set
 import GHC
-import GHC.Builtin.Types (unitDataCon)
 import GHC.Types.Name (getOccString, nameModule_maybe)
-import GHC.Types.Name.Occurrence (isTvOcc)
-import GHC.Types.Name.Reader (rdrNameOcc)
+import GHC.Types.Name.Occurrence (occNameString)
 import GHC.Utils.Outputable (ppr, showSDocUnsafe)
 
-emitLiteral :: Env -> LHsExpr GhcRn -> HsOverLit GhcRn -> O.Expr
-emitLiteral env located literal =
-    O.ret
-        ( maybe
-            value
-            (O.ann value . O.t)
-            (Map.lookup location (inferredLiterals env))
-        )
+emitLiteral ::
+    Env -> LHsExpr GhcRn -> HsOverLit GhcRn -> Either String O.Expr
+emitLiteral env located literal = case Map.lookup location evidence of
+    Just (ty, rendered) ->
+        let typed = if hasFreeVariables ty then value else O.ann value rendered
+         in Right (O.ret typed)
+    Nothing ->
+        locatedAt
+            (getLocA located)
+            (Left "missing inferred numeric literal type")
     where
         value = O.overLit (ol_val literal)
         location = sourceKey (getLocA located)
+        evidence = inferredExpressions env
 
 emitVariable :: Env -> LHsExpr GhcRn -> Name -> Either String O.Expr
 emitVariable env located name =
-    annotate <$> case resolveAt env located name of
-        Just (Thunk thunk) -> Right (O.call "M.force" [thunk])
+    annotate <$> case resolve env name of
+        Just (Thunk thunk) -> Right (O.force thunk)
         Just (Function fn 0) -> Right (O.v fn)
         Just (Function fn _) -> Right (O.ret (O.v fn))
         Just (Adapter fn _) -> Right (O.ret fn)
         Just (Constructor con 0 _) -> Right (O.ret (O.v con))
         Just Constructor {} -> unsupportedExpression located
-        Just SpecializedThunks {} -> unsupportedExpression located
-        Nothing | name == getName unitDataCon -> Right (O.ret (O.tuple []))
+        Just (LiteralFailure message) -> Right (O.ret (O.failureExpr message))
+        Nothing
+            | builtinValue name == Just UnitValue ->
+                Right (O.ret (O.tuple []))
         Nothing
             | Just value <- booleanConstant name ->
                 Right (O.ret (O.v (show value)))
-        Nothing | sourceType "[]" -> Right (O.ret (O.v "L.NilT"))
         Nothing
-            | builtin name "GHC.Internal.Err" "undefined" ->
-                Right (O.ret (failureExpr "source undefined"))
+            | builtinValue name == Just NilValue ->
+                Right (O.ret (O.v nilTarget))
         Nothing ->
             locatedAt (getLocA located) $
                 Left
@@ -81,15 +82,15 @@ emitVariable env located name =
                         ++ nameScope name
                     )
     where
-        annotate = annotateExpression env "M.MemoristM" False located
-        sourceType = builtin name "GHC.Types"
+        annotate = annotateExpression env O.monadicType False located
 
-annotateExpression :: Env -> String -> Bool -> LHsExpr GhcRn -> O.Expr -> O.Expr
+annotateExpression ::
+    Env -> (O.Ty -> O.Ty) -> Bool -> LHsExpr GhcRn -> O.Expr -> O.Expr
 annotateExpression env wrapper allowFree located code =
     case expressionEvidence env located of
         Just (ty, rendered)
             | allowFree || not (hasFreeVariables ty) ->
-                O.ann code (O.tc wrapper [rendered])
+                O.ann code (wrapper rendered)
         _ -> code
 
 annotateAction ::
@@ -97,57 +98,32 @@ annotateAction ::
 annotateAction env expr signature =
     annotateExpression
         env
-        "M.MemoristM"
+        O.monadicType
         (not (hasFreshAnnotationVariables signature))
         expr
 
 reuseThunk :: Env -> LHsExpr GhcRn -> Maybe O.Expr
 reuseThunk env expression = case unLoc expression of
     HsVar _ name
-        | Just (Thunk thunk) <- resolveAt env expression (unLoc name) ->
-            Just (annotateExpression env "M.Th" False expression thunk)
+        | Just (Thunk thunk) <- resolve env (unLoc name) ->
+            Just (annotateExpression env O.thunkType False expression thunk)
     HsPar _ nested -> reuseThunk env nested
     ExprWithTySig _ nested signature ->
         annotateExpression
             env
-            "M.Th"
+            O.thunkType
             (not (hasFreshAnnotationVariables signature))
             expression
             <$> reuseThunk env nested
     _ -> Nothing
 
-scopedAnnotation :: Env -> LHsExpr GhcRn -> Bool
-scopedAnnotation env expression = case unLoc expression of
-    HsPar _ nested -> scopedAnnotation env nested
-    ExprWithTySig _ nested signature ->
-        ( not (hasFreshAnnotationVariables signature)
-            && scopedEvidence expression
-        )
-            || scopedAnnotation env nested
-    _ -> False
-    where
-        scopedEvidence expr = case expressionEvidence env expr of
-            Just (ty, rendered)
-                | hasFreeVariables ty ->
-                    any (isTvOcc . rdrNameOcc) (collect rendered :: [RdrName])
-            _ -> False
-
 suspendArgument :: String -> O.Expr -> ([O.Stmt], O.Expr)
 suspendArgument name action =
-    ([O.bind name (lazyThunk action)], O.v name)
-
-lazyThunk :: O.Expr -> O.Expr
-lazyThunk action = O.call "M.lazy" [action]
+    ([O.bind name (O.lazyThunk action)], O.v name)
 
 lazyArguments :: [([O.Stmt], O.Expr)] -> ([O.Expr] -> O.Expr) -> O.Expr
 lazyArguments arguments finish =
     O.doE (concatMap fst arguments) (finish (map snd arguments))
-
-failureExpr :: String -> O.Expr
-failureExpr message = O.call "error" [O.string message]
-
-tick :: O.Expr
-tick = O.ann (O.v "M.tick") (monadicType (O.t "()"))
 
 unsupportedExpression :: LHsExpr GhcRn -> Either String a
 unsupportedExpression located =
@@ -178,13 +154,18 @@ negatedAction :: O.Expr -> O.Expr
 negatedAction action =
     O.doE
         [O.bind "operand" action]
-        (O.ret (O.call "negate" [O.v "operand"]))
+        (O.ret (O.negateE (O.v "operand")))
 
 conditionalAction :: O.Expr -> O.Expr -> O.Expr -> O.Expr
 conditionalAction condition yes no =
     O.doE
-        [O.bind "condition" condition]
-        (O.ifE (O.v "condition") yes no)
+        [O.bind name condition]
+        (O.ifE (O.v name) yes no)
+    where
+        name = freshPrimed occupied "condition"
+        free = Set.toList (freeTerms (yes, no))
+        occupied =
+            Set.fromList [occNameString occ | Unqual occ <- free]
 
 emitSaturated ::
     Env ->

@@ -7,7 +7,6 @@ module Cost.Translate.Frontend.Expression.Arguments
     , ordinaryCall
     , renderCall
     , fieldAction
-    , matchInlineableShortBind
     ) where
 
 import Control.Monad (guard)
@@ -24,7 +23,6 @@ import Cost.Translate.Frontend.Syntax (argumentKey, collect, fieldName)
 import Cost.Translate.Output qualified as O
 import Data.Maybe (isNothing)
 import GHC
-import GHC.Types.Name.Occurrence (varName)
 
 type Argument = ([O.Stmt], O.Expr)
 data FieldAction = FieldAction
@@ -92,36 +90,7 @@ fieldAction env prepare render expr = case ordinaryCall env (bare expr) of
             | otherwise = ([], prepare n arg)
 
 classify :: [O.Stmt] -> O.Expr -> FieldAction
-classify before body = case matchInlineableShortBind body of
-    Just action -> FieldAction before action True
-    Nothing -> FieldAction before body (blockFree body)
-
-matchInlineableShortBind :: O.Expr -> Maybe O.Expr
-matchInlineableShortBind (L loc (HsPar ext inner)) =
-    L loc . HsPar ext <$> matchInlineableShortBind inner
-matchInlineableShortBind (L loc (ExprWithTySig ext inner sig)) =
-    (\action -> L loc (ExprWithTySig ext action sig))
-        <$> matchInlineableShortBind inner
-matchInlineableShortBind body = do
-    HsDo _ (DoExpr Nothing) stmts <- pure (unLoc body)
-    [L _ (BindStmt _ pat rhs), L _ (LastStmt _ end _ _)] <- pure (unLoc stmts)
-    VarPat _ binder <- pure (unLoc pat)
-    HsApp _ f arg <- pure (unLoc rhs)
-    let lazy = O.rdr varName "M.lazy"
-    guard (headName f == Just lazy && blockFree arg && blockFree end)
-    guard (lazy `notElem` collect arg)
-    HsApp _ fn lastArg <- pure (unLoc end)
-    case unLoc lastArg of
-        HsVar _ use
-            | unLoc use == unLoc binder
-            , unLoc binder `notElem` collect fn ->
-                pure (O.op ">>=" rhs fn)
-        _ -> body <$ guard (unLoc binder `elem` collect end)
-    where
-        headName e = case unLoc e of
-            HsVar _ n -> Just (unLoc n)
-            HsAppType _ fn _ -> headName fn
-            _ -> Nothing
+classify before body = FieldAction before body (blockFree body)
 
 bare :: LHsExpr GhcRn -> LHsExpr GhcRn
 bare expr = case unLoc expr of

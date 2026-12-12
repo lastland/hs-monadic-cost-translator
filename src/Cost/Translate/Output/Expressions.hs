@@ -2,7 +2,10 @@ module Cost.Translate.Output.Expressions
     ( v
     , app
     , call
+    , pureValue
     , ret
+    , failureExpr
+    , negateE
     , applicative
     , integer
     , overLit
@@ -16,10 +19,9 @@ module Cost.Translate.Output.Expressions
     , ifE
     , caseE
     , ann
-    , typeApp
     ) where
 
-import Cost.Translate.Output.Ast (Expr, Pat, Ty, nameParts, rdr)
+import Cost.Translate.Output.Ast (Expr, Pat, Ty, nameParts, preludeVar, rdr)
 import Cost.Translate.Output.Binders (signature)
 import Data.Char (isUpper)
 import GHC hiding (Pat, Stmt)
@@ -28,7 +30,7 @@ import GHC.Types.Name.Occurrence (dataName, varName)
 import GHC.Types.SourceText (SourceText (..), mkIntegralLit)
 
 v :: String -> Expr
-v name = noLocA (HsVar noExtField (noLocA (rdr namespace name)))
+v name = nlHsVar (rdr namespace name)
     where
         namespace = case occurrence of
             first : _ | isUpper first || first `elem` ":(" -> dataName
@@ -47,21 +49,21 @@ app =
 call :: String -> [Expr] -> Expr
 call = app . v
 
+pureValue :: Expr
+pureValue = preludeVar "pure"
+
 ret :: Expr -> Expr
-ret x = call "pure" [x]
+ret x = app pureValue [x]
+
+failureExpr :: String -> Expr
+failureExpr message = app (preludeVar "error") [string message]
+
+negateE :: Expr -> Expr
+negateE value = app (preludeVar "negate") [value]
 
 applicative :: Expr -> [Expr] -> Expr
 applicative f [] = ret f
 applicative f (x : xs) = foldl (op "<*>") (op "<$>" f x) xs
-
-typeApp :: Expr -> Ty -> Expr
-typeApp expression ty =
-    noLocA
-        ( HsAppType
-            noAnn
-            expression
-            (mkHsWildCardBndrs (parenthesizeHsType appPrec ty))
-        )
 
 integer :: Integer -> Expr
 integer = overLit . ol_val . mkHsIntegral . mkIntegralLit
@@ -87,9 +89,13 @@ op name a z =
         ( OpApp
             noAnn
             (parenthesizeHsExpr opPrec a)
-            (v name)
+            operator
             (parenthesizeHsExpr opPrec z)
         )
+    where
+        operator = case nameParts name of
+            (Nothing, _) -> preludeVar name
+            _ -> v name
 
 sectionR :: String -> Expr -> Expr
 sectionR name z =

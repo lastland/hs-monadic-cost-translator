@@ -6,25 +6,23 @@ module Cost.Translate.Frontend.ModulePlan
     , bindingSignature
     ) where
 
-import Cost.Translate.Callable (expressions)
-import Cost.Translate.Datatypes (constructors, renderType, selectors)
+import Cost.Translate.Builtins (runtimeTyCons)
+import Cost.Translate.Datatypes.Constructor (constructors)
+import Cost.Translate.Datatypes.Selectors (selectors)
+import Cost.Translate.Datatypes.Types (renderType)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Evidence (ExpressionEvidence (..))
 import Cost.Translate.Frontend.Gates (bindingError, locatedAt)
 import Cost.Translate.Frontend.NamePlan (NamePlan, planNames)
-import Cost.Translate.Frontend.Resolve (constructorResolver)
-import Cost.Translate.Frontend.Signatures (monadicType, translatedSignatureAs)
+import Cost.Translate.Frontend.Resolve
+    ( constructorResolver
+    , resolvedConstructor
+    )
+import Cost.Translate.Frontend.Signatures (translatedSignatureAs)
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Names (generatedName)
 import Cost.Translate.Output qualified as O
-import Cost.Translate.Sharing
-    ( Specialization
-    , constrainedVariables
-    , planSpecializations
-    )
-import Cost.Translate.Typed (AllocationScope)
-import Cost.Translate.Typed qualified as Typed
-import Data.Data (Data, cast, gmapQ)
+import Data.Data (Data)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import GHC
@@ -32,24 +30,16 @@ import GHC.Data.Bag (bagToList)
 import GHC.Types.Basic (RecFlag (..))
 
 moduleEnvironment ::
-    Set.Set Name ->
     [TyCon] ->
-    Map.Map Typed.SourceKey String ->
     Map.Map Name Type ->
     ExpressionEvidence ->
-    Map.Map Name AllocationScope ->
     HsGroup GhcRn ->
-    (Env, Map.Map Name [Specialization])
-moduleEnvironment strict datatypes literals types evidence scopes group =
-    let binds = concatMap snd (topLevelGroups group)
-        topNames = Set.fromList [unLoc n | L _ (FunBind _ n _) <- binds]
-        specialized =
-            specializedLocals datatypes types hints scopes topNames group
-        reflected = reflectedLocals types topNames specialized group
-        expressionTypes =
+    Either String Env
+moduleEnvironment datatypes types evidence group =
+    let expressionTypes =
             Map.fromList
                 [ (location, (ty, rendered))
-                | (location, ty) <- Map.toList hints
+                | (location, ty) <- Map.toList (occurrenceTypes evidence)
                 , Right rendered <- [renderType datatypes ty]
                 ]
         env =
@@ -61,31 +51,38 @@ moduleEnvironment strict datatypes literals types evidence scopes group =
                         ++ [(n, Function f 1) | (n, f) <- selectors datatypes]
                     )
                 )
-                literals
                 types
                 expressionTypes
-                (certifiedScalars evidence)
+                (closedScalarTypes evidence)
                 Map.empty
                 False
                 []
                 datatypes
-                reflected
-                ( Set.fromList
-                    ( "M.PairT"
-                        : [ generatedName "T" (getName c)
-                          | tc <- datatypes
-                          , [c] <- [tyConDataCons tc]
-                          ]
-                    )
-                )
-                (namesFor env globals specialized group)
-                strict
-                (explicitScopes group)
-                Map.empty
-     in (env, specialized)
+                Set.empty
+                []
+                (namesFor env globals group)
+     in constructorMetadata env
     where
-        hints = occurrenceTypes evidence
         globals = reservedModuleNames datatypes group
+
+constructorMetadata :: Env -> Either String Env
+constructorMetadata env = do
+    families <- mapM family (sourceDatatypes env ++ runtimeTyCons)
+    pure
+        env
+            { constructorFamilies = families
+            , singleConstructors =
+                Set.unions [cs | cs <- families, Set.size cs == 1]
+            }
+    where
+        family tc = Set.fromList <$> mapM target (tyConDataCons tc)
+        target con =
+            maybe
+                (Left ("missing constructor representation: " ++ identity name))
+                Right
+                (resolvedConstructor env name)
+            where
+                name = getName con
 
 topLevelGroups :: HsGroup GhcRn -> [(RecFlag, [LHsBind GhcRn])]
 topLevelGroups group = case hs_valds group of
@@ -102,100 +99,11 @@ reservedModuleNames datatypes group =
             ++ map snd (selectors datatypes)
         )
 
-namesFor ::
-    (Data a) =>
-    Env -> Set.Set String -> Map.Map Name [Specialization] -> a -> NamePlan
-namesFor env globals = planNames types globals layouts (constructorResolver env)
+namesFor :: (Data a) => Env -> Set.Set String -> a -> NamePlan
+namesFor env globals = planNames globals layouts (constructorResolver env)
     where
         types = sourceDatatypes env
         layouts = Map.fromList [(n, fs) | (n, _, _, fs) <- constructors types]
-
-specializedLocals ::
-    [TyCon] ->
-    Map.Map Name Type ->
-    Map.Map Typed.SourceKey Type ->
-    Map.Map Name AllocationScope ->
-    Set.Set Name ->
-    HsGroup GhcRn ->
-    Map.Map Name [Specialization]
-specializedLocals datatypes types hints checkedScopes topNames group =
-    Map.fromList
-        [ (unLoc name, instantiations)
-        | L _ (FunBind _ name matches) <- collect group :: [LHsBind GhcRn]
-        , arity matches == 0
-        , unLoc name `Set.notMember` topNames
-        , Just ty <- [Map.lookup (unLoc name) types]
-        , Just instantiations <-
-            [ planSpecializations
-                datatypes
-                (Map.findWithDefault Nothing (unLoc name) allocationEvidence)
-                ty
-                (Map.findWithDefault [] (unLoc name) useTypes)
-            ]
-        ]
-    where
-        sourceExpressions = collect group :: [LHsExpr GhcRn]
-        useType = Typed.expressionTypeAt sourceExpressions hints
-        useTypes =
-            Map.fromListWith
-                (++)
-                [ (unLoc name, [useType expression])
-                | expression@(L _ (HsVar _ name)) <- sourceExpressions
-                ]
-        allocationEvidence = Map.fromList (allocationScopes owners root group)
-        root = Just Typed.emptyAllocationScope
-        owners = Map.mapWithKey extend checkedScopes
-        extend name = Typed.extendAllocationScope (name `Set.member` signatures)
-        signatures = Set.union topNames (Set.fromList signed)
-        signed =
-            [unLoc n | TypeSig _ ns _ <- collect group :: [Sig GhcRn], n <- ns]
-
-allocationScopes ::
-    (Data a) =>
-    Map.Map Name (AllocationScope -> AllocationScope) ->
-    Maybe AllocationScope ->
-    a ->
-    [(Name, Maybe AllocationScope)]
-allocationScopes known scope value = case source of
-    Just (L _ (FunBind _ name matches)) ->
-        let nested = Map.lookup (unLoc name) known <*> scope
-         in (unLoc name, scope)
-                : allocationScopes known nested matches
-    _ -> concat (gmapQ (allocationScopes known scope) value)
-    where
-        source = cast value :: Maybe (LHsBind GhcRn)
-
-reflectedLocals ::
-    Map.Map Name Type ->
-    Set.Set Name ->
-    Map.Map Name [Specialization] ->
-    HsGroup GhcRn ->
-    Set.Set Name
-reflectedLocals types topNames specialized group =
-    closure
-        ( Set.fromList
-            [ unLoc n
-            | L _ (FunBind _ n ms) <- sourceBinds
-            , arity ms == 0
-            , unLoc n `Set.notMember` topNames
-            , unLoc n `Map.notMember` specialized
-            , Just ty <- [Map.lookup (unLoc n) types]
-            , not (null (constrainedVariables ty))
-            ]
-        )
-    where
-        sourceBinds = collect group :: [LHsBind GhcRn]
-        closure known =
-            let next =
-                    known
-                        `Set.union` Set.fromList
-                            [ unLoc n
-                            | b@(L _ (FunBind _ n _)) <- sourceBinds
-                            , any
-                                (`Set.member` known)
-                                [unLoc v | L _ (HsVar _ v) <- expressions b]
-                            ]
-             in if next == known then known else closure next
 
 bindingSignature :: Env -> LHsBind GhcRn -> Either String (String, O.Ty)
 bindingSignature env (L _ (FunBind _ name matches)) = do
@@ -208,8 +116,7 @@ bindingSignature env (L _ (FunBind _ name matches)) = do
         locatedAt
             (getLocA name)
             ( translatedSignatureAs
-                (unLoc name `Set.member` reflectiveBindings env)
-                monadicType
+                O.monadicType
                 (sourceDatatypes env)
                 (arity matches)
                 ty

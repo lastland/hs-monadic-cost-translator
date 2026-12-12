@@ -6,6 +6,7 @@ module Cost.Translate.Frontend.Match.Pattern
     , needsField
     ) where
 
+import Cost.Translate.Builtins (consTarget, nilTarget, pairTarget)
 import Cost.Translate.Frontend.Gates (locatedAt)
 import Cost.Translate.Frontend.Syntax (fieldName, fieldPath, stringPattern)
 import Cost.Translate.Output qualified as O
@@ -40,17 +41,17 @@ patternAt labels located path = view [] located
             WildPat _ -> finish names Skip
             ParPat _ nested -> view names nested
             AsPat _ name nested -> view (unLoc name : names) nested
-            TuplePat _ [a, b] Boxed -> positional (Builtin "M.PairT") [a, b]
-            ListPat _ [] -> positional (Builtin "L.NilT") []
+            TuplePat _ [a, b] Boxed -> positional (Builtin pairTarget) [a, b]
+            ListPat _ [] -> positional (Builtin nilTarget) []
             ListPat ext (p : ps) ->
                 let tailPat = L (getLoc pat) (ListPat ext ps)
-                 in positional (Builtin "L.ConsT") [p, tailPat]
+                 in positional (Builtin consTarget) [p, tailPat]
             LitPat _ (HsString _ text) -> view names (stringPattern text)
             LitPat _ (HsChar _ c) -> finish names (Equal (O.char c))
             NPat _ literal negative _ ->
                 let value = O.overLit (ol_val (unLoc literal))
                     signed
-                        | isJust negative = O.call "negate" [value]
+                        | isJust negative = O.negateE value
                         | otherwise = value
                  in finish names (Equal signed)
             ConPat _ name details -> case details of

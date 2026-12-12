@@ -21,7 +21,6 @@ module ThunkArgumentsM where
 
 import Data.Kind
 import Data.Proxy
-import Prelude
 
 import qualified Memorist.Data.List as L
 import qualified Memorist.Example.List as ML
@@ -29,102 +28,7 @@ import qualified Memorist.Memorist as M
 import qualified Test.QuickCheck as QC
 import qualified ThunkArguments as Source
 
--- ==== Common: sharing and scalar support ====
-
-class Scalar a
-
-instance Scalar Int
-
-instance Scalar Integer
-
-instance Scalar Bool
-
-instance Scalar Float
-
-instance Scalar Double
-
-instance Scalar Char
-
-instance Scalar ()
-
--- ==== Common: foldable support ====
-
-class FoldableT t where
-  foldrT ::
-    M.Th (M.Th a -> M.Th b -> M.MemoristM b)
-    -> M.Th b -> M.Th (t a) -> M.MemoristM b
-  foldlT ::
-    M.Th (M.Th b -> M.Th a -> M.MemoristM b)
-    -> M.Th b -> M.Th (t a) -> M.MemoristM b
-  concatMapT ::
-    M.Th (M.Th a -> M.MemoristM (L.ListT b))
-    -> M.Th (t a) -> M.MemoristM (L.ListT b)
-  concatMapT tf txs
-    = do M.tick
-         callback <- M.lazy
-                       (pure
-                          (\ x rest
-                             -> do f <- M.force tf
-                                   ys <- M.lazy (f x)
-                                   ML.appendM ys rest))
-         nil <- M.lazy (pure L.NilT)
-         foldrT callback nil txs
-
-instance FoldableT L.ListT where
-  foldrT = ML.foldrM
-  foldlT = ML.foldlM
-  concatMapT = ML.concatMapM
-
-instance FoldableT M.MaybeT where
-  foldrT tf z txs
-    = do M.tick
-         xs <- M.force txs
-         case xs of
-           M.NothingT -> M.force z
-           M.JustT x
-             -> do f <- M.force tf
-                   f x z
-  foldlT tf z txs
-    = do M.tick
-         xs <- M.force txs
-         case xs of
-           M.NothingT -> M.force z
-           M.JustT x
-             -> do f <- M.force tf
-                   f z x
-
-instance FoldableT (M.PairT c) where
-  foldrT tf z txs
-    = do M.tick
-         xs <- M.force txs
-         case xs of
-           M.PairT _ x
-             -> do f <- M.force tf
-                   f x z
-  foldlT tf z txs
-    = do M.tick
-         xs <- M.force txs
-         case xs of
-           M.PairT _ x
-             -> do f <- M.force tf
-                   f z x
-
 -- ==== Common: datatype conversion and demand support ====
-
-instance M.Repr Char where
-  type Rep Char = Char
-  reprM = pure
-  abstract c = c
-
-instance M.Demand Char where
-  type Dem Char = Char
-  fullDemand c = c
-
-instance M.LBoundDemand Char where
-  minDemand c = c
-
-instance M.DemandArb Char where
-  arbDemandFrom = pure
 
 class M.Demand a => GeneratedDemand a where
   genDemandBudget :: Int -> a -> QC.Gen (M.Dem a)
@@ -163,9 +67,6 @@ instance GeneratedDemand Float where
   genDemandBudget _ = pure
 
 instance GeneratedDemand Double where
-  genDemandBudget _ = pure
-
-instance GeneratedDemand Char where
   genDemandBudget _ = pure
 
 instance GeneratedDemand () where
@@ -306,13 +207,13 @@ firstM :: forall (a :: Type). M.Th (BoxT a) -> M.MemoristM a
 firstM recordThunk
   = do (M.tick :: M.MemoristM ())
        recordValue <- M.force recordThunk
-       case recordValue of BoxT field0 _ -> M.force field0
+       (case recordValue of BoxT field0 _ -> M.force field0)
 
 secondM :: forall (a :: Type). M.Th (BoxT a) -> M.MemoristM a
 secondM recordThunk
   = do (M.tick :: M.MemoristM ())
        recordValue <- M.force recordThunk
-       case recordValue of BoxT _ field1 -> M.force field1
+       (case recordValue of BoxT _ field1 -> M.force field1)
 
 data BoxT (a :: Type) = BoxT (M.Th a) (M.Th a)
 
@@ -421,8 +322,8 @@ composedM x xs
 localM :: forall (a :: Type). M.Th a -> M.MemoristM (M.PairT a a)
 localM x
   = do (M.tick :: M.MemoristM ())
-       sharedanchor <- M.lazy (keepM x)
-       (let shared = sharedanchor in pairM shared shared)
+       shared <- M.lazy (keepM x)
+       pairM shared shared
 
 consM ::
   forall (a :: Type).

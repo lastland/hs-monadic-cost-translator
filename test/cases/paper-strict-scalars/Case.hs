@@ -298,23 +298,23 @@ payloadProbes =
         PacketT x m <- M.force a
         PacketT y n <- M.force b
         pure ([M.tname a, M.tname x, M.tname m] == [M.tname b, M.tname y, M.tname n])
-    , scalarSource "payload/both-typed-views" (source . Source.payload . number) $ \s -> do
+    , scalarSource "payload/both-shared-roots" (source . Source.payload . number) $ \s -> do
         M.PairT a b <- make (priced (repeats s) (number s))
         (+) <$> observe a <*> observe b
     , scalar "payload/entered-branch-skips-failed-field" $ \_ -> do
         M.PairT a _ <- call2 payloadWorkM (priced 2 1) (bad "field operand")
         PacketT _ optional <- M.force a
         fromEnum . isJustT <$> M.force optional
-    , scalarSource "payload-call/both-views-pay-for-work-once"
+    , scalarSource "payload-call/both-roots-pay-for-work-once"
         (\s -> source (Source.payloadCall (1 + abs (number s)))) observeCall
-    , snapshot "payload-call/both-views-full-run" $ \s -> M.runM (observeCall s) M.nzero
+    , snapshot "payload-call/both-roots-full-run" $ \s -> M.runM (observeCall s) M.nzero
     , failure "payload/entered-branch-demands-field" $ \_ -> do
         M.PairT _ b <- call2 payloadWorkM (pure 1) (bad "field operand")
         observe b
     , scalar "payload/other-branch-skips-work" $ \_ -> do
         M.PairT a _ <- call2 payloadWorkM (pure (-1)) (bad "unused operand")
         observe a
-    , scalarSource "payload/both-views-pay-for-work-once"
+    , scalarSource "payload/both-roots-pay-for-work-once"
         (\s -> source (Source.payloadWork (1 + abs (number s)) (other s))) $ \s -> do
         M.PairT a b <- call2 payloadWorkM (priced 2 (1 + abs (number s))) (priced 3 (other s))
         (+) <$> observe a <*> observe b
