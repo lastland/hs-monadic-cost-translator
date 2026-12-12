@@ -5,7 +5,7 @@ import BuiltinChecks (checkBuiltinSupport, checkBuiltinIdentities)
 import BuiltinCharChecks (checkBuiltinChar)
 import ClosedLocalComparisonChecks (checkClosedLocalComparisons)
 import Cost.Translate (translateFile)
-import Data.List (intercalate, isInfixOf, isPrefixOf, nub)
+import Data.List (intercalate, isInfixOf, isPrefixOf, nub, partition)
 import FixturePolicy (checkFixturePolicy)
 import FailureChecks (checkFailures)
 import GeneratedConstruction (checkGeneratedConstructionSpecimens)
@@ -14,6 +14,7 @@ import GrammarProperties (checkGrammarProperties)
 import HygieneChecks (checkNameHygiene)
 import LocalValueChecks (checkLocalValues)
 import ModuleNameChecks (checkModuleNames)
+import ParallelTests (runWithWorkers)
 import Paths_cost_translate (getDataFileName)
 import ReferencePolicy (checkReferencePolicyTests, diagnosticFixtures, discoverReferenceCases)
 import ReferenceExecution (runReferences)
@@ -122,12 +123,36 @@ main = do
         environment <- if not (null references) || any needsReferenceEnvironment requested
             then Just <$> prepareReferenceEnvironment
             else pure Nothing
-        succeeded <- if null references then do
-                unless (null selectedModes) (putStrLn "Reference summary: 0 passed, 0 failed")
-                pure True
-            else requireEnvironment environment >>= \context -> runReferences context references
-        mapM_ (runGroup environment) requested
+        let runCases
+                | null references = do
+                    unless (null selectedModes) (putStrLn "Reference summary: 0 passed, 0 failed")
+                    pure True
+                | otherwise = do
+                    context <- requireEnvironment environment
+                    runReferences context references
+        succeeded <- if null arguments
+            then do
+                -- Run success cases here. Explicit selectors keep each child
+                -- on the sequential path below.
+                executable <- getExecutablePath
+                (result, timings) <- runWithWorkers executable (infrastructureWorkers requested) runCases
+                mapM_ putStrLn timings
+                pure result
+            else do
+                result <- runCases
+                mapM_ (runGroup environment) requested
+                pure result
         unless succeeded exitFailure
+
+-- Balance the two longest groups against the rest of the registry. New
+-- infrastructure groups automatically run in the second worker.
+infrastructureWorkers :: [Group] -> [[String]]
+infrastructureWorkers groups = [map groupName heavy, map groupName rest]
+  where
+    (heavy, rest) = partition isHeavy groups
+    isHeavy ReferenceHarness = True
+    isHeavy GrammarProperties = True
+    isHeavy _ = False
 
 isSemantic :: Group -> Bool
 isSemantic Semantic{} = True

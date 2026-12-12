@@ -156,11 +156,13 @@ test-suite cost-translate-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          Main.hs
+    ghc-options:      -threaded
     other-modules:    ConstructionEvidenceTypes
                      ConstructionConstraintAliases
                      ModuleNameChecks
                      FixturePolicy
                      FailureChecks
+                     ParallelTests
                      ReferenceSelection
                      ReferenceExecution
                      ReferenceFailure
@@ -215,6 +217,7 @@ test-suite cost-translate-test
                      Paths_cost_translate
     autogen-modules:  Paths_cost_translate
     build-depends:
+        async,
         base,
         cost-translate,
         containers,

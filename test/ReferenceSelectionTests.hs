@@ -2,9 +2,10 @@
 module ReferenceSelectionTests (checkReferenceSelection, checkReferenceListing) where
 
 import Control.Monad (unless)
-import Control.Exception (evaluate)
+import Control.Exception (IOException, evaluate, throwIO, try)
 import Data.List (isInfixOf, isPrefixOf, stripPrefix)
 import Data.Maybe (fromMaybe)
+import ParallelTests (runWithWorkers)
 import ReferencePolicy (discoverReferenceCases)
 import ReferenceSelection
     ( referenceCases, caseKey, knownFailures, failureKey, failureReason
@@ -13,14 +14,14 @@ import Paths_cost_translate (getDataFileName)
 import System.Environment (getEnvironment, getExecutablePath)
 import System.Directory
     ( Permissions(..), createDirectoryIfMissing, findExecutable, getPermissions, setPermissions
-    , createDirectoryLink, copyFile )
+    , createDirectoryLink, copyFile, doesFileExist )
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>), takeFileName)
 import System.IO.Temp (withSystemTempDirectory)
 import System.IO (hGetContents, hGetLine)
 import System.Process
     ( CreateProcess(env, cwd, std_out, std_err, create_group), StdStream(CreatePipe)
-    , proc, readCreateProcessWithExitCode, readProcessWithExitCode
+    , callProcess, proc, readCreateProcessWithExitCode, readProcessWithExitCode
     , withCreateProcess, interruptProcessGroupOf, waitForProcess )
 import System.Timeout (timeout)
 
@@ -31,6 +32,7 @@ checkReferenceSelection = do
 
 checkSelection :: IO ()
 checkSelection = do
+    checkParallelWorkers
     executable <- getExecutablePath
     checkHLintOverride executable
     checkRunnerCrashes executable
@@ -99,6 +101,46 @@ checkSelection = do
     checkCompilerCrashes executable
     checkMissingRuntimeCompilerCrash executable
     putStrLn "PASS: reference-selection / per-source isolation, strict failures, continuation, listing and mode selection"
+
+checkParallelWorkers :: IO ()
+checkParallelWorkers =
+    withSystemTempDirectory "reference-workers-" $ \root -> do
+        let shell command = ["-ec", "cd \"$1\"; " ++ command, "worker", root]
+            run commands action = fst <$> runWithWorkers "/bin/sh" (map shell commands) action
+            local = callProcess "/bin/sh" . shell
+            awaitBoth = ": <first; : <second"
+            -- Each blocked sibling holds a writer open before signalling readiness.
+            -- The reader sees EOF only when both have been cancelled.
+            blocked ready = "exec 3>live; : >" ++ ready ++ "; : <never"
+            cancellation commands action = timeout 10000000 $
+                withCreateProcess (proc "cat" [root </> "live"]) $ \_ _ _ reader -> do
+                    outcome <- try (run commands action)
+                    status <- waitForProcess reader
+                    pure (outcome, status)
+        callProcess "mkfifo" (map (root </>) ["first", "second", "join", "live", "never"])
+
+        -- Neither worker can finish until both have met the local action.
+        together <- timeout 10000000 $ run [": >first; : >join", ": >second; : <join"]
+            (local awaitBoth >> pure True)
+        unless (together == Just True) $
+            fail "both workers and the local action must make concurrent progress"
+
+        mismatch <- timeout 10000000 $ run [": >first; : >a", ": <first; : >b"] (pure False)
+        finished <- mapM (doesFileExist . (root </>)) ["a", "b"]
+        unless (mismatch == Just False && and finished) $
+            fail "an ordinary reference mismatch must let both workers finish"
+
+        workerFailure <- cancellation [blocked "first", awaitBoth ++ "; : >failed; exit 7"]
+            (local (blocked "second") >> pure True)
+        reachedFailure <- doesFileExist (root </> "failed")
+        case workerFailure of
+            Just (Left (_ :: IOException), ExitSuccess) | reachedFailure -> pure ()
+            _ -> fail ("worker failure must cancel both siblings and propagate: " ++ show workerFailure)
+
+        localFailure <- cancellation [blocked "first", blocked "second"]
+            (local awaitBoth >> throwIO (ExitFailure 23))
+        unless (localFailure == Just (Left (ExitFailure 23), ExitSuccess)) $
+            fail ("local exception must cancel both workers and propagate: " ++ show localFailure)
 
 checkHLintOverride :: FilePath -> IO ()
 checkHLintOverride executable =

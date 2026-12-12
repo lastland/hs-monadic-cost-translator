@@ -166,8 +166,12 @@ sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-argument
 sh scripts/stack-test.sh --stack-yaml integration/stack.yaml cost-translate-integration
 ```
 
-`scripts/stack-test.sh` writes full output to a temporary log and prints its path. Pass
-`--known-failures`, `--list-reference-cases`, or `<group>:<source>` to filter or inspect cases
+The default reference suite runs three test processes in parallel on one machine.
+With explicit test arguments, the runner executes the selected tests sequentially.
+`scripts/stack-test.sh` prints the path to a temporary log with the full output
+and, for default runs, each process's elapsed time.
+
+Pass `--known-failures`, `--list-reference-cases`, or `<group>:<source>` to filter or inspect cases
 ([known-failure catalog](test/ReferenceSelection.hs)). If setup reports a runtime fingerprint
 mismatch, verify `hs-pbt/` matches the pinned revision and rebuild `MemoristANT:lib`
 ([runtime contract](docs/runtime.md)).
