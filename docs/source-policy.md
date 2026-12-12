@@ -5,11 +5,15 @@ lint. Local validation, the optional Git hook, and CI use the same checks.
 
 ## Tools and configuration
 
-Install Python 3 and the exact GHC, Fourmolu, HLint, and ShellCheck versions in
-[`scripts/source-policy.json`](../scripts/source-policy.json). Default
-runtime-free validation also needs Cabal and Git for the hook regressions.
-Runtime validation (`reference` and `integration`) needs Stack, Git, and the
-[pinned `hs-pbt/` checkout](runtime.md); `reference` also uses `make`.
+All three validation commands need Git and the GHC version in
+[`scripts/source-policy.json`](../scripts/source-policy.json).
+
+- Runtime-free validation uses Cabal, Python 3, `make`, and the pinned
+  Fourmolu, HLint, and ShellCheck versions.
+- `reference` and `integration` need Stack and the
+  [pinned `hs-pbt/` checkout](runtime.md). `reference` also needs Python 3,
+  `make`, and the pinned HLint version.
+
 Standalone staged checks need Git; the shared working-tree checks do not need
 Git metadata. The scripts do not install tools; missing tools and version
 mismatches fail rather than skip a check.
@@ -17,6 +21,9 @@ mismatches fail rather than skip a check.
 Set `GHC`, `FOURMOLU`, `HLINT`, or `SHELLCHECK` to select an executable. Use an
 absolute executable path when running staged checks, because those checks run
 inside a temporary source tree. The selected versions must still match the pins.
+If `HLINT` is unset, source and reference validation look for the first `hlint`
+on `PATH` that reports the pinned version. Reference validation passes its
+absolute path to Stack so manual examples and generated code use the same linter.
 
 Repository configuration lives in `fourmolu.yaml`, `.hlint.yaml`, and
 `.shellcheckrc`. The shared JSON contains the source limits and shell-discovery
@@ -39,6 +46,9 @@ sh scripts/check-hlint.sh
 # Check the compiler without requiring the other validation tools.
 sh scripts/validate.sh --check-compiler
 sh scripts/validate.sh --print-compiler
+
+# Locate the pinned linter for one-off checks.
+python3 test/source_policy.py print-hlint
 
 # Source checks, regressions, warning-clean build, and runtime-free tests.
 sh scripts/validate.sh
@@ -138,6 +148,8 @@ The `test-selection` and `fixture-policy` groups do not need the external runtim
 python3 test/source_policy.py --ghc /path/to/ghc --self-test
 python3 test/staged_policy.py --ghc /path/to/ghc --self-test
 python3 test/compiler_preflight.py
+python3 test/stack_test.py
+python3 test/examples_check.py
 ```
 
 The staged regressions create disposable repositories and exercise the actual
@@ -147,7 +159,8 @@ unstaged behavior and check that the index and working files remain unchanged.
 CI runs the [three local validation commands](#everyday-commands) on every push
 and pull request. All three select the same installed GHC. The default command
 runs compiler and policy regressions, source checks, a warning-clean Cabal
-build, and runtime-free tests.
+build, and runtime-free tests. It tests the Stack wrapper and the examples
+Makefile with a stand-in for Stack, so neither needs the external runtime.
 
 Both Stack jobs verify the [pinned `hs-pbt/` checkout](runtime.md) and pass
 `-Wall -Werror` to the selected test targets through `scripts/stack-test.sh`.

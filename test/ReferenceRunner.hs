@@ -5,7 +5,7 @@ module ReferenceRunner
     , runReferenceCase, checkReferenceHarness, checkGeneratedFunctionLifecycle
     , checkGeneratedConstructionLifecycle
     , checkSourceScopeLifecycle
-    , buildObserver, buildObserverAt, comparer, checkOptimizedReferenceCases
+    , buildObserver, buildObserverAt, comparer, hlintExecutable, checkOptimizedReferenceCases
     , retainReferenceFailure
     , checkProcessCrash
     ) where
@@ -24,7 +24,7 @@ import System.Directory
     ( Permissions(..), copyFile, createDirectoryIfMissing, doesFileExist, findExecutable
     , getPermissions, getTemporaryDirectory, setPermissions
     )
-import System.Environment (getEnvironment, getExecutablePath, setEnv, unsetEnv)
+import System.Environment (getEnvironment, getExecutablePath, lookupEnv, setEnv, unsetEnv)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>), takeDirectory, takeFileName, isAbsolute)
 import System.IO.Temp (createTempDirectory)
@@ -35,6 +35,7 @@ data ReferenceEnvironment = ReferenceEnvironment
     { environmentRoot :: FilePath
     , supportDirectory :: FilePath
     , comparer :: FilePath
+    , hlintExecutable :: FilePath
     }
 
 data Artifacts = Artifacts
@@ -45,8 +46,10 @@ data Artifacts = Artifacts
 
 prepareReferenceEnvironment :: IO ReferenceEnvironment
 prepareReferenceEnvironment = do
-    forM_ ["ghc", "hlint"] $ \command ->
-        findExecutable command >>= maybe (fatalSetupFailure ("missing " ++ command)) (const (pure ()))
+    let requireTool command =
+            findExecutable command >>= maybe (fatalSetupFailure ("missing " ++ command)) pure
+    void (requireTool "ghc")
+    hlint <- lookupEnv "HLINT" >>= requireTool . fromMaybe "hlint"
     (compilerStatus, compilerOut, compilerErr) <- readProcessWithExitCode "ghc" ["--numeric-version"] ""
     unless (compilerStatus == ExitSuccess && words compilerOut == [cProjectVersion]) $
         fatalSetupFailure ("expected GHC " ++ cProjectVersion ++ "\n" ++ compilerOut ++ compilerErr)
@@ -62,7 +65,7 @@ prepareReferenceEnvironment = do
         copyFile source (support </> name)
     let executable = root </> "compare"
     compile support support "Compare" ["QuickCheck"] executable
-    pure (ReferenceEnvironment root support executable)
+    pure (ReferenceEnvironment root support executable hlint)
 
 runReferenceCase :: ReferenceEnvironment -> (String, [FilePath]) -> IO [Artifacts]
 runReferenceCase environment (label, sources) = forM sources $ \fixture -> do

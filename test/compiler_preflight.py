@@ -10,6 +10,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 from typing import Final, cast
 import unittest
@@ -123,7 +124,7 @@ class CompilerPreflightTests(unittest.TestCase):
         self.write_tool(
             self.tools / "python3",
             self.record("python3")
-            + '[ "${POLICY_FAIL-}" != "$1" ] || exit 19\n',
+            + '[ "${PYTHON_FAIL-}" != "$1" ] || exit 19\n',
         )
         self.write_tool(
             self.tools / "sh",
@@ -190,6 +191,21 @@ class CompilerPreflightTests(unittest.TestCase):
         calls: list[list[str]] = [line.split("\t")[:-1] for line in self.log.read_text().splitlines()]
         return calls if name is None else [call[1:] for call in calls if call[0] == name]
 
+    def expected_python_calls(self, compiler: Path) -> list[list[str]]:
+        policy_args = ("--ghc", str(compiler), "--self-test")
+        # The recorder appends the exported GHC after the script arguments.
+        return [
+            [str(self.tools / "python3"), str(ROOT / "test" / name), *args, str(compiler)]
+            for name, args in (
+                ("compiler_preflight.py", ()),
+                ("source_policy.py", policy_args),
+                ("staged_policy.py", policy_args),
+                ("comment_policy.py", (*policy_args, "--check")),
+                ("stack_test.py", ()),
+                ("examples_check.py", ()),
+            )
+        ]
+
     def assert_rejected(self, result: subprocess.CompletedProcess[str], diagnostic: str) -> None:
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(diagnostic, result.stderr)
@@ -208,25 +224,17 @@ class CompilerPreflightTests(unittest.TestCase):
             self.assertEqual(self.calls("python3"), [])
             self.assertEqual(self.calls("sh"), [])
             return
+        python_calls = self.expected_python_calls(compiler)
+        self.assertEqual(self.calls("python3"), python_calls)
+        checks = self.calls("sh")
         self.assertEqual(
-            self.calls("python3"),
-            [[str(self.tools / "python3"), str(ROOT / "test" / "compiler_preflight.py"),
-              str(compiler)]]
-            + [[str(self.tools / "python3"), str(ROOT / "test" / name),
-              "--ghc", str(compiler), "--self-test", *options, str(compiler)]
-             for name, options in (
-                 ("source_policy.py", []), ("staged_policy.py", []),
-                 ("comment_policy.py", ["--check"]),
-             )],
-        )
-        self.assertEqual(
-            self.calls("sh"),
+            checks,
             [[str(self.tools / "sh"), str(ROOT / "scripts" / name), str(compiler)]
              for name in ("check-source.sh", "check-shell.sh", "check-hlint.sh")],
         )
         self.assertEqual(
             [call[0] for call in self.calls() if call[0] in ("sh", "python3", "cabal")],
-            ["sh"] * 3 + ["python3"] * 4 + ["cabal"] * 3,
+            ["sh"] * len(checks) + ["python3"] * len(python_calls) + ["cabal"] * len(calls),
         )
         self.assertEqual([call[4] for call in calls], ["build", "list-bin", "test"])
         flags: list[str] = [
@@ -387,6 +395,31 @@ class CompilerPreflightTests(unittest.TestCase):
         (self.tools / "python3").unlink()
         self.assert_selected(self.run_script("--check-compiler"), compiler, build=False)
 
+    def test_reference_passes_pinned_hlint_to_stack_and_rejects_bad_overrides_before_make(self) -> None:
+        self.env["GHC"] = str(self.installation())
+        self.write_tool(self.tools / "git", 'case "$1" in config) echo "submodule.hs-pbt.path hs-pbt";; *) echo pin;; esac\n')
+        self.write_tool(self.tools / "make", self.record("make"))
+        self.write_tool(self.tools / "sh", 'printf "HLINT=%s\\n" "$HLINT"\n')
+        self.write_tool(self.tools / "python3", "exec " + shlex.quote(sys.executable) + ' "$@"\n')
+        old = self.write_tool(self.tools / "hlint", "echo 3.5\n")
+        pinned = self.write_tool(self.directory / "second install" / "hlint", "echo 3.10\n")
+        self.env["PATH"] += os.pathsep + str(pinned.parent)
+        self.expose("custom linter", pinned)
+        for override, expected in ((None, pinned), ("custom linter", self.tools / "custom linter")):
+            with self.subTest(override=override):
+                if override is not None:
+                    self.env["HLINT"] = override
+                result = self.run_script("reference")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("HLINT=" + str(expected) + "\n", result.stdout)
+
+        self.log.write_text("")
+        self.env["HLINT"] = str(old)
+        rejected = self.run_script("reference")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("unsupported hlint 3.5; required 3.10", rejected.stderr)
+        self.assertEqual(self.calls("make"), [])
+
     def test_print_compiler_returns_only_the_resolved_path_without_other_tools(self) -> None:
         compiler = self.installation("installation with spaces/bin")
         alias = self.directory / "selected compiler"
@@ -418,35 +451,18 @@ class CompilerPreflightTests(unittest.TestCase):
                 self.assertEqual(self.calls("python3"), [])
                 self.assertEqual(self.calls("cabal"), [])
 
-    def test_compiler_preflight_failure_stops_validation_before_build(self) -> None:
-        self.env["GHC"] = str(self.installation())
-        self.env["POLICY_FAIL"] = str(ROOT / "test" / "compiler_preflight.py")
-        result = self.run_script()
-        self.assertEqual(result.returncode, 19, result.stdout + result.stderr)
-        self.assertEqual(
-            [call[1] for call in self.calls("python3")],
-            [str(ROOT / "test" / "compiler_preflight.py")],
-        )
-        self.assertEqual(self.calls("cabal"), [])
-
-    def test_source_and_staged_regression_failures_stop_before_build(self) -> None:
-        self.env["GHC"] = str(self.installation())
-        for index, name in enumerate(("source_policy.py", "staged_policy.py")):
-            with self.subTest(regressions=name):
+    def test_each_python_failure_stops_validation_before_cabal(self) -> None:
+        compiler = self.installation()
+        self.env["GHC"] = str(compiler)
+        expected = self.expected_python_calls(compiler)
+        for index, call in enumerate(expected):
+            with self.subTest(suite=Path(call[1]).name):
                 self.log.write_text("")
-                self.env["POLICY_FAIL"] = str(ROOT / "test" / name)
+                self.env["PYTHON_FAIL"] = call[1]
                 result = self.run_script()
                 self.assertEqual(result.returncode, 19, result.stdout + result.stderr)
-                self.assertEqual(len(self.calls("python3")), index + 2)
+                self.assertEqual(self.calls("python3"), expected[:index + 1])
                 self.assertEqual(self.calls("cabal"), [])
-
-    def test_comment_policy_failure_stops_validation_before_cabal(self) -> None:
-        self.env["GHC"] = str(self.installation())
-        self.env["POLICY_FAIL"] = str(ROOT / "test" / "comment_policy.py")
-        result = self.run_script()
-        self.assertEqual(result.returncode, 19, result.stdout + result.stderr)
-        self.assertEqual(len(self.calls("python3")), 4)
-        self.assertEqual(self.calls("cabal"), [])
 
     def test_full_validation_requires_python(self) -> None:
         self.env["GHC"] = str(self.installation())

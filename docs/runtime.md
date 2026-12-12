@@ -49,7 +49,7 @@ verify the submodule pin and build the runtime. For focused runtime checks:
 
 ```sh
 sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-arguments="runtime-allocator generated-construction" --ghc-options='-Wall -Werror'
-hlint hs-pbt/src/Memorist/Base/Core.hs hs-pbt/src/Memorist/Base/ANT.hs
+"$(python3 test/source_policy.py print-hlint)" hs-pbt/src/Memorist/Base/Core.hs hs-pbt/src/Memorist/Base/ANT.hs
 ```
 
 The client-compilation checks expose `mtl` explicitly. Rejection must come from

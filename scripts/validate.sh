@@ -22,6 +22,7 @@ usage() {
         'By default, run source, shell, and HLint checks, regressions, and runtime-free tests.' \
         'reference: check example translations and run the Stack reference suite.' \
         'integration: run the Stack integration suites.' \
+        'Set HLINT to override HLint discovery for source and reference checks.' \
         'Use installed GHC 9.10.3; no tools are installed by this script.' \
         'Set GHC to a compiler path or command to override discovery.' \
         'Discovery tries ghc-9.10.3, ghc, then Stack (without installing GHC).'
@@ -102,6 +103,9 @@ if [ "$#" -ne 0 ]; then
     suite=$1
     set -- --system-ghc --no-install-ghc
     if [ "$suite" = reference ]; then
+        # Stack prepends its own tools to PATH. Pass the checked executable by path.
+        HLINT=$(python3 "$root/test/source_policy.py" print-hlint)
+        export HLINT
         export STACK_YAML="$root/stack.yaml"
         target=cost-translate:test:cost-translate-test
         # The examples build the CLI and runtime that the reference tests invoke.
@@ -122,6 +126,8 @@ python3 "$root/test/compiler_preflight.py"
 python3 "$root/test/source_policy.py" --ghc "$compiler" --self-test
 python3 "$root/test/staged_policy.py" --ghc "$compiler" --self-test
 python3 "$root/test/comment_policy.py" --ghc "$compiler" --self-test --check
+python3 "$root/test/stack_test.py"
+python3 "$root/test/examples_check.py"
 cabal_with_ghc() {
     cabal "$@" --with-compiler="$compiler" --with-hc-pkg="$package_tool" --ghc-options='-Wall -Werror'
 }

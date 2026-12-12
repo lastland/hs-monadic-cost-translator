@@ -5,20 +5,22 @@ import Data.Char (isSpace)
 import Data.List (intercalate, isInfixOf, isPrefixOf, partition, sort)
 import Paths_cost_translate (getDataFileName)
 import qualified ReferenceRunner
-import ReferenceFailure (fatalSetupFailure, ExternalDiagnostic(..), externalFailure)
-import System.Directory (findExecutable)
+import ReferenceFailure (ExternalDiagnostic(..), externalFailure)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>), takeFileName)
 import System.Process (readProcessWithExitCode)
 
 -- These checks inspect the artifacts already compared with the handwritten
 -- reference. They neither translate again nor run fixture-specific drivers.
-checkGeneratedArtifacts :: String -> ReferenceRunner.Artifacts -> IO ()
-checkGeneratedArtifacts label artifacts = do
-    when ("manual-" `isPrefixOf` label) (checkManualSourceWarnings artifacts)
+checkGeneratedArtifacts :: ReferenceRunner.ReferenceEnvironment -> String -> ReferenceRunner.Artifacts -> IO ()
+checkGeneratedArtifacts environment label artifacts = do
+    when ("manual-" `isPrefixOf` label) $ do
+        let source = root </> takeFileName (ReferenceRunner.sourceFixture artifacts)
+        checkManualSourceWarnings root source
+        lint source "source-hlint.log" "manual source"
     case label of
-        "generated-warnings" -> checkGeneratedWarnings root
-        "generated-warnings-minimal" -> checkMinimalWarnings root
+        "generated-warnings" -> checkGeneratedWarnings root >> checkWarningsAndHLint "warnings.log"
+        "generated-warnings-minimal" -> checkMinimalWarnings root >> checkWarningsAndHLint "minimal-warnings.log"
         "pattern-scaling" -> do
             generated <- readFile output
             unless (length generated < 40000) $
@@ -33,13 +35,20 @@ checkGeneratedArtifacts label artifacts = do
   where
     root = ReferenceRunner.generatedDirectory artifacts
     output = root </> "Generated.hs"
+    checkWarningsAndHLint warningLog = do
+        checkGeneratedCompilation root warningLog
+        lint output "hlint.log" "generated"
+    lint file logName context = do
+        (status, out, err) <- readProcessWithExitCode (ReferenceRunner.hlintExecutable environment) [file] ""
+        writeFile (root </> logName) (out ++ err)
+        ReferenceRunner.checkProcessCrash status (out ++ err)
+        unless (status == ExitSuccess) $
+            externalFailure CompilationDiagnostic (context ++ " lint check failed") (out ++ err)
 
 -- Check maintained example sources separately. Generated-output warning checks
 -- retain their existing, explicitly bounded generated-warnings* scope.
-checkManualSourceWarnings :: ReferenceRunner.Artifacts -> IO ()
-checkManualSourceWarnings artifacts = do
-    let root = ReferenceRunner.generatedDirectory artifacts
-        source = root </> takeFileName (ReferenceRunner.sourceFixture artifacts)
+checkManualSourceWarnings :: FilePath -> FilePath -> IO ()
+checkManualSourceWarnings root source = do
     (compiled, out, err) <- readProcessWithExitCode "ghc"
         ["-v0", "-fno-code", "-fforce-recomp", "-Wall", "-Werror",
          "-outputdir", root </> "source-objects", source] ""
@@ -48,13 +57,6 @@ checkManualSourceWarnings artifacts = do
     ReferenceRunner.checkProcessCrash compiled diagnostic
     unless (compiled == ExitSuccess) $
         externalFailure CompilationDiagnostic "manual source warning check failed" diagnostic
-    hlint <- findExecutable "hlint"
-    command <- maybe (fatalSetupFailure "manual example lint requires hlint on PATH") pure hlint
-    (linted, lintOut, lintErr) <- readProcessWithExitCode command [source] ""
-    writeFile (root </> "source-hlint.log") (lintOut ++ lintErr)
-    ReferenceRunner.checkProcessCrash linted (lintOut ++ lintErr)
-    unless (linted == ExitSuccess) $
-        externalFailure CompilationDiagnostic "manual source lint check failed" (lintOut ++ lintErr)
 
 checkGeneratedWarnings :: FilePath -> IO ()
 checkGeneratedWarnings root = do
@@ -74,7 +76,6 @@ checkGeneratedWarnings root = do
         fail ("wrong generated section banners: " ++ show banners)
     unless ("{-# OPTIONS_GHC -Wno-orphans -Wno-simplifiable-class-constraints #-}" `isInfixOf` generated) $
         fail "generated warning suppressions are missing"
-    checkWarningsAndHLint root "warnings.log"
 
 checkMinimalWarnings :: FilePath -> IO ()
 checkMinimalWarnings root = do
@@ -82,10 +83,9 @@ checkMinimalWarnings root = do
     checkGeneratedLayout "Generated.hs" minimal
     when (any (`isInfixOf` minimal) ["Data.Kind", "Data.Proxy", "GHC.TypeLits", "qualified Minimal as Source"]) $
         fail "minimal generated module has unnecessary imports"
-    checkWarningsAndHLint root "minimal-warnings.log"
 
-checkWarningsAndHLint :: FilePath -> FilePath -> IO ()
-checkWarningsAndHLint root warningLog = do
+checkGeneratedCompilation :: FilePath -> FilePath -> IO ()
+checkGeneratedCompilation root warningLog = do
     let output = root </> "Generated.hs"
     (compiled, out, err) <- readProcessWithExitCode "ghc"
         ["-v0", "-fno-code", "-fforce-recomp", "-Wall", "-Werror",
@@ -95,15 +95,6 @@ checkWarningsAndHLint root warningLog = do
     ReferenceRunner.checkProcessCrash compiled diagnostic
     unless (compiled == ExitSuccess) $
         externalFailure CompilationDiagnostic "generated warning check failed" diagnostic
-    hlint <- findExecutable "hlint"
-    case hlint of
-        Nothing -> fatalSetupFailure "generated code HLint requires hlint"
-        Just command -> do
-            (linted, lintOut, lintErr) <- readProcessWithExitCode command [output] ""
-            writeFile (root </> "hlint.log") (lintOut ++ lintErr)
-            ReferenceRunner.checkProcessCrash linted (lintOut ++ lintErr)
-            unless (linted == ExitSuccess) $
-                externalFailure CompilationDiagnostic "generated lint check failed" (lintOut ++ lintErr)
 
 checkGeneratedLayout :: FilePath -> String -> IO ()
 checkGeneratedLayout name source = do

@@ -59,7 +59,7 @@ runReferences environment cases = do
                     "ordered-equations-and-conjunctive-guards", "manual-constructor-equations",
                     "ordered-match-columns", "anf-demand", "manual-terminal-do"])
                 (checkOptimizedReferenceCases label environment [artifact])
-            checkGeneratedArtifacts label artifact) artifacts
+            checkGeneratedArtifacts environment label artifact) artifacts
     reportFailure :: ReferenceCase -> IOException -> IO Bool
     reportFailure item exception
         -- FatalSetupFailure, asynchronous exceptions and filesystem/process IO

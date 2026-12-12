@@ -32,6 +32,7 @@ checkReferenceSelection = do
 checkSelection :: IO ()
 checkSelection = do
     executable <- getExecutablePath
+    checkHLintOverride executable
     checkRunnerCrashes executable
     checkInjectedContinuation executable
     checkNegativeComparerCrash executable
@@ -98,6 +99,21 @@ checkSelection = do
     checkCompilerCrashes executable
     checkMissingRuntimeCompilerCrash executable
     putStrLn "PASS: reference-selection / per-source isolation, strict failures, continuation, listing and mode selection"
+
+checkHLintOverride :: FilePath -> IO ()
+checkHLintOverride executable =
+    withSystemTempDirectory "reference-hlint-" $ \root -> do
+        environment <- getEnvironment
+        let wrapper = root </> "selected linter"
+            child = (proc executable ["manual-thunk-arguments", "generated-warnings-minimal"])
+                {env = Just (("HLINT", wrapper) : filter ((/= "HLINT") . fst) environment)}
+        writeFile wrapper "#!/bin/sh\necho \"selected HLint: ${1##*/}\" >&2\nexit 1\n"
+        permissions <- getPermissions wrapper
+        setPermissions wrapper permissions {executable = True}
+        (status, out, err) <- readCreateProcessWithExitCode child ""
+        unless (status == ExitFailure 1 && all (`isInfixOf` err)
+                ["selected HLint: ThunkArguments.hs", "selected HLint: Generated.hs"]) $
+            fail ("manual and generated checks must use the selected HLint\n" ++ childResult status out err)
 
 checkInjectedContinuation :: FilePath -> IO ()
 checkInjectedContinuation executable = do

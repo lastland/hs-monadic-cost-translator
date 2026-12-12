@@ -140,11 +140,30 @@ def run_tool(
 def tool_executable(
     name: str, config: PolicyConfig, root: Path, *, override: str | None = None,
 ) -> str:
-    chosen = override if override is not None else os.environ.get(name.upper(), name)
-    executable = shutil.which(chosen)
-    if executable is None:
+    chosen = override if override is not None else os.environ.get(name.upper())
+    # Cabal and Stack can both install hlint. An explicit override is binding.
+    paths: Sequence[str | None] = (None,)
+    if name == "hlint" and chosen is None:
+        paths = list(dict.fromkeys(directory or "." for directory in os.get_exec_path()))
+    first_version: str | None = None
+    for path in paths:
+        executable = shutil.which(name if chosen is None else chosen, path=path)
+        if executable is None:
+            continue
+        executable = str(Path(executable).absolute())
+        version = tool_version(name, executable, root)
+        if version == config.tools[name]:
+            return executable
+        if first_version is None:
+            first_version = version
+    if first_version is None:
         raise PolicyError("source-policy: tool: " + name + " " + config.tools[name]
                           + " is required (executable not found)")
+    raise PolicyError("source-policy: tool: unsupported " + name + " " + first_version
+                      + "; required " + config.tools[name])
+
+
+def tool_version(name: str, executable: str, root: Path) -> str:
     argument = "--numeric-version" if name in {"ghc", "hlint"} else "--version"
     result = run_tool([executable, argument], root, name)
     if result.returncode:
@@ -156,10 +175,7 @@ def tool_executable(
     elif name == "fourmolu":
         matched = re.match(r"fourmolu ([0-9.]+)(?:\s|$)", version)
         version = matched.group(1) if matched else "unknown"
-    if version != config.tools[name]:
-        raise PolicyError("source-policy: tool: unsupported " + name + " " + version
-                          + "; required " + config.tools[name])
-    return executable
+    return version
 
 
 def select_compiler(root: Path, config: PolicyConfig, override: str | None) -> str:
@@ -502,7 +518,7 @@ def check_hlint(root: Path, config: PolicyConfig) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", nargs="?", choices=["check", "format", "shell", "hlint", "tool-pins"])
+    parser.add_argument("command", nargs="?", choices=["check", "format", "shell", "hlint", "print-hlint", "tool-pins"])
     parser.add_argument("files", nargs="*")
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--ghc")
@@ -528,6 +544,8 @@ def main() -> int:
             check_shell(arguments.root, config)
         elif arguments.command == "hlint":
             check_hlint(arguments.root, config)
+        elif arguments.command == "print-hlint":
+            print(tool_executable("hlint", config, arguments.root))
         elif arguments.command == "format":
             format_selected(arguments.root, config, arguments.files)
         else:

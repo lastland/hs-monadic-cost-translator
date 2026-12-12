@@ -22,9 +22,11 @@ sh scripts/validate.sh reference
 sh scripts/validate.sh integration
 ```
 
-Report baseline failures separately from regressions. For focused Stack tests,
-use `sh scripts/stack-test.sh [arguments]`. After intentional translation changes,
-run `make -C examples` and inspect the generated diffs before validation.
+Report baseline failures separately from regressions. For one-off GHC checks,
+use `sh scripts/validate.sh --print-compiler` to locate the pinned compiler.
+For focused Stack tests, use `sh scripts/stack-test.sh [arguments]`. After
+intentional translation changes, run `make -C examples` and inspect the
+generated diffs before validation.
 
 Keep test logic in these shared commands. GitHub Actions provisions tools and
 invokes the same commands as local validation.
