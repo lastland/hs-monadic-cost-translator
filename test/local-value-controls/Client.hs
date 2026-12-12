@@ -6,14 +6,10 @@ import Control.Monad (forM_, unless)
 import qualified LocalValueOrigin as P
 import qualified LocalValueTarget as G
 import qualified Memorist.Memorist as M
+import ObserverSupport (ticks)
 
 assert :: String -> Bool -> IO ()
 assert label ok = unless ok (fail label)
-
-ticks :: M.Demand a => M.MemoristM a -> Integer
-ticks action =
-    let result = M.eval1 action
-    in M.toInteger (M.calcCost result (M.fullDemand (M.value result)))
 
 forcePair :: Bool -> M.PairT a a -> M.MemoristM a
 forcePair twice (M.PairT left right) = do

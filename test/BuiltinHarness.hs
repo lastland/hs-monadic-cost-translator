@@ -4,16 +4,17 @@ module BuiltinHarness
     ) where
 
 import Control.Exception (IOException, try)
-import Control.Monad (forM, forM_, unless)
-import Cost.Translate (translateFile)
+import Control.Monad (forM, unless)
 import Data.Char (isAlphaNum)
 import GeneratedModules (writeModule)
 import GHC qualified as H
 import GHC.Driver.Backend (noBackend)
 import GHC.Paths (libdir)
 import GHC.Types.Name (getOccString)
+import ObserverHarness (forOptimizations, runObserver, writeObserverSupport)
+import ObserverHarness qualified as Observer
 import ReferenceFailure
-    ( ExternalDiagnostic(..), bounded, checkProcessCrash, externalFailure
+    ( ExternalDiagnostic(..), translatePublic, checkProcessCrash, externalFailure
     , readLoggedProcess, requireProcessSuccess )
 import System.Directory (createDirectoryIfMissing, getTemporaryDirectory)
 import System.Exit (ExitCode(..))
@@ -39,18 +40,24 @@ publish :: FilePath -> String -> [String] -> [String] -> IO FilePath
 publish root name pragmas body = do
     source <- writeModule root name (unlines (pragmas ++ ["module " ++ name ++ " where"] ++ body))
     let output = root </> ("Output" ++ name ++ ".hs")
-    bounded "builtin translation" (translateFile source output) >>=
+    translatePublic "builtin translation" source output >>=
         either (externalFailure TranslationDiagnostic name) pure
     pure output
 
-compile :: FilePath -> FilePath -> Maybe Int -> IO (ExitCode, String)
-compile root file optimization = do
-    let target = root </> maybe "check" (("O" ++) . show) optimization
-        flags = maybe ["-fno-code"] (\level -> ["-dynamic", "-O" ++ show level, "-o", target </> "observe"]) optimization
-        args = ["--make", "-v0", "-fforce-recomp", "-Wall", "-Werror",
-                "-Wno-name-shadowing", "-i", "-i" ++ root,
-                "-package", "MemoristANT", "-package", "QuickCheck", "-outputdir", target] ++ flags ++ [file]
+compile :: FilePath -> FilePath -> IO (ExitCode, String)
+compile root file = do
+    let target = root </> "check"
     createDirectoryIfMissing True target
+    compileArguments root (compilerArgs root target ++ ["-fno-code", file])
+
+compilerArgs :: FilePath -> FilePath -> [String]
+compilerArgs root target =
+    ["--make", "-v0", "-fforce-recomp", "-Wall", "-Werror",
+     "-Wno-name-shadowing", "-i", "-i" ++ root,
+     "-package", "MemoristANT", "-package", "QuickCheck", "-outputdir", target]
+
+compileArguments :: FilePath -> [String] -> IO (ExitCode, String)
+compileArguments root args = do
     (status, out, err) <- readLoggedProcess ("builtin compilation in " ++ root)
         (root </> "compile.log") "ghc" args
     checkProcessCrash status (out ++ "\n" ++ err)
@@ -58,22 +65,29 @@ compile root file optimization = do
 
 requireCompile :: FilePath -> FilePath -> IO ()
 requireCompile root file = do
-    (status, detail) <- compile root file Nothing
+    (status, detail) <- compile root file
     unless (status == ExitSuccess) $
         externalFailure CompilationDiagnostic "builtin compilation failed" detail
 
 observe :: FilePath -> String -> IO ()
 observe root contents = do
+    writeObserverSupport root
     file <- writeModule root "Observe" contents
-    forM_ [0, 2] $ \level -> do
-        (compiled, detail) <- compile root file (Just level)
-        unless (compiled == ExitSuccess) $
-            externalFailure CompilationDiagnostic "builtin observer compilation failed" detail
-        appendFile (root </> "observe.log") (show level ++ "\n")
-        result <- readLoggedProcess ("builtin observer in " ++ root) (root </> "observe.log")
-            (root </> ("O" ++ show level) </> "observe") []
-        _ <- requireProcessSuccess ComparisonDiagnostic ("builtin observer failed in " ++ root) result
-        pure ()
+    _ <- forOptimizations $ \optimization -> do
+        let target = root </> drop 1 optimization
+            executable = target </> "observe"
+            run CompilationDiagnostic _ args = do
+                (compiled, detail) <- compileArguments root args
+                unless (compiled == ExitSuccess) $
+                    externalFailure CompilationDiagnostic "builtin observer compilation failed" detail
+                pure ""
+            run origin program args = do
+                appendFile (root </> "observe.log") (drop 2 optimization ++ "\n")
+                result <- readLoggedProcess ("builtin observer in " ++ root) (root </> "observe.log")
+                    program args
+                requireProcessSuccess origin ("builtin observer failed in " ++ root) result
+        runObserver executable (compilerArgs root target ++ ["-dynamic", optimization, file]) run
+    pure ()
 
 surface :: FilePath -> FilePath -> IO ([String], [String])
 surface root file = H.runGhc (Just libdir) $ do
@@ -103,13 +117,10 @@ provider imports = unlines $
         "instance M.DemandArb Char where", "  arbDemandFrom = pure",
         "explicitProvider :: M.MemoristM Char", "explicitProvider = M.reprM 'x'"]
 
-observerHeader :: [String]
-observerHeader =
-    ["module Main (main) where", "import Control.Monad (unless)",
-     "import qualified Memorist.Memorist as M",
-     "check :: (Eq a, Show a, M.Demand a) => String -> a -> Integer -> M.MemoristM a -> IO ()",
+observerHeader :: [String] -> [String]
+observerHeader imports = Observer.observerHeader
+    (["import Control.Monad (unless)", "import ObserverSupport (valueAndCost)"] ++ imports) ++
+    ["check :: (Eq a, Show a, M.Demand a) => String -> a -> Integer -> M.MemoristM a -> IO ()",
      "check label expected ticks action = do",
-     "  let result = M.eval1 action",
-     "      actual = M.value result",
-     "      cost = M.toInteger (M.calcCost result (M.fullDemand actual))",
+     "  let (actual, cost) = valueAndCost action",
      "  unless (actual == expected && cost == ticks) (fail (label ++ show (actual, expected, cost, ticks)))"]

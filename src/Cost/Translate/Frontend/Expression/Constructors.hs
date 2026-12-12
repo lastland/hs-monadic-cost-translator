@@ -6,7 +6,12 @@ module Cost.Translate.Frontend.Expression.Constructors
 import Control.Applicative ((<|>))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, modify', runStateT)
-import Cost.Translate.Builtins (ValueBuiltin (Negation), builtinValue)
+import Cost.Translate.Builtins
+    ( ValueBuiltin (Negation)
+    , builtinValue
+    , consTarget
+    , nilTarget
+    )
 import Cost.Translate.Callable (emitCallable, isComposition, spine)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Arguments
@@ -103,11 +108,11 @@ node env render expr = case constructorSite (constructorResolver env) expr of
         Just (lift (Left "record construction field layout mismatch"))
     Nothing -> Nothing
     where
-        list [] = pure (O.ret (O.v "L.NilT"))
+        list [] = pure (O.ret (O.v nilTarget))
         list (x : xs) = do
             headField <- child x
-            tailAction <- list xs
-            pure (construct "L.ConsT" [headField, Fresh (lazyThunk tailAction)])
+            tailBody <- list xs
+            pure (construct consTarget [headField, Fresh (lazyThunk tailBody)])
         fieldPlan = maybe (pure (Fresh (lazyThunk absent))) child
         absent = O.ret (failureExpr "source missing record field")
         child field

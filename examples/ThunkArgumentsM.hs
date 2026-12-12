@@ -57,22 +57,22 @@ arbitraryField n
         QC.liftArbitrary (QC.resize (n - 2) QC.arbitrary)
 
 instance GeneratedDemand Int where
-  genDemandBudget _ = pure
+  genDemandBudget _ = Prelude.pure
 
 instance GeneratedDemand Integer where
-  genDemandBudget _ = pure
+  genDemandBudget _ = Prelude.pure
 
 instance GeneratedDemand Bool where
-  genDemandBudget _ = pure
+  genDemandBudget _ = Prelude.pure
 
 instance GeneratedDemand Float where
-  genDemandBudget _ = pure
+  genDemandBudget _ = Prelude.pure
 
 instance GeneratedDemand Double where
-  genDemandBudget _ = pure
+  genDemandBudget _ = Prelude.pure
 
 instance GeneratedDemand () where
-  genDemandBudget _ = pure
+  genDemandBudget _ = Prelude.pure
 
 instance GeneratedDemand a => GeneratedDemand (L.ListT a) where
   genDemandBudget _ L.NilT = Prelude.pure L.NilD

@@ -2,9 +2,10 @@ module BuiltinCharChecks (checkBuiltinChar) where
 
 import BuiltinHarness
 import Control.Monad (unless)
-import Cost.Translate (translateFile)
 import Data.List (isInfixOf)
 import GeneratedModules (writeModule)
+import ObserverHarness qualified as Observer
+import ReferenceFailure (translatePublic)
 import System.Directory (doesFileExist)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>), takeBaseName)
@@ -46,14 +47,13 @@ pragmas = ["{-# LANGUAGE DataKinds, PolyKinds, TypeOperators #-}",
 
 client :: CharCase -> String -> String -> String
 client sample source output = unlines $
-    ["{-# LANGUAGE DataKinds, PolyKinds, TypeFamilies, TypeOperators #-}",
-     "module Main (main) where",
-     "import Control.Monad (forM_, unless)",
+    ["{-# LANGUAGE DataKinds, PolyKinds, TypeFamilies, TypeOperators #-}"] ++
+    Observer.observerHeader
+    ["import Control.Monad (forM_, unless)",
      "import qualified " ++ source ++ " as S",
      "import qualified " ++ output ++ " as G",
-     "import qualified Memorist.Memorist as M",
-     "import qualified Test.QuickCheck as QC",
-     "original :: " ++ sourceType sample,
+     "import qualified Test.QuickCheck as QC"] ++
+    ["original :: " ++ sourceType sample,
      "original = M.abstract represented",
      "represented :: " ++ targetType sample,
      "represented = M.value result",
@@ -179,8 +179,8 @@ deadMapped = workspace "deadMapped" $ \root token -> do
     output <- publish root ("DeadMapped" ++ token) pragmas (box ++ mapped "'x'" "(n)")
     file <- writeModule root "Provider" (provider [takeBaseName output])
     requireCompile root file
-    observe root (unlines (take 3 observerHeader ++ ["import qualified " ++ takeBaseName output ++ " as G"]
-        ++ drop 3 observerHeader ++ ["main :: IO ()", "main = check \"dead physical site\" 7 1 (M.fromPure1 G.runM (7 :: Int))"]))
+    observe root (unlines (observerHeader ["import qualified " ++ takeBaseName output ++ " as G"]
+        ++ ["main :: IO ()", "main = check \"dead physical site\" 7 1 (M.fromPure1 G.runM (7 :: Int))"]))
 
 deadGate :: IO ()
 deadGate = workspace "deadGate" $ \root token -> do
@@ -188,7 +188,7 @@ deadGate = workspace "deadGate" $ \root token -> do
         output = root </> "Rejected.hs"
     input <- writeModule root name (unlines (pragmas ++ ["module " ++ name ++ " where"] ++ box
         ++ ["run :: Int -> Int", "run n = let unused = (Box 'x', n, n) in n"]))
-    result <- translateFile input output
+    result <- translatePublic "builtin translation" input output
     exists <- doesFileExist output
     unless (either ("unsupported" `isInfixOf`) (const False) result && not exists) $
         fail ("whole-module gate lost: " ++ show result)
@@ -202,17 +202,18 @@ clientContract = workspace "clientContract" $ \root token -> do
              "import qualified " ++ takeBaseName output ++ " as G", "import qualified Memorist.Memorist as M"]
             ++ imports ++ ["converted :: M.MemoristM (G.BoxT Char)", "converted = M.reprM (S.Box 'x')"]
     file <- writeModule root "Conversion" (conversionClient [])
-    (status, detail) <- compile root file Nothing
+    (status, detail) <- compile root file
     unless (status /= ExitSuccess && "M.Rep Char" `isInfixOf` detail) $
         fail ("future Char conversion unexpectedly compiled: " ++ detail)
     _ <- writeModule root "Provider" (provider [takeBaseName output])
     supplied <- writeModule root "Conversion" (conversionClient ["import Provider ()"])
     requireCompile root supplied
     observe root (unlines
-        (["module Main (main) where", "import Control.Monad (unless)",
-         "import qualified " ++ takeBaseName output ++ " as G", "import qualified " ++ name ++ " as S",
-         "import qualified Memorist.Memorist as M", "import qualified Test.QuickCheck as QC",
-         "represented :: G.BoxT Bool",
+        (Observer.observerHeader
+         ["import Control.Monad (unless)",
+          "import qualified " ++ takeBaseName output ++ " as G", "import qualified " ++ name ++ " as S",
+          "import qualified Test.QuickCheck as QC"] ++
+         ["represented :: G.BoxT Bool",
          "represented = M.value (M.eval1 (M.reprM (S.Box True) :: M.MemoristM (G.BoxT Bool)))",
          "main :: IO ()", "main = do",
          "  case M.value (M.eval1 (M.lazy (pure 'x') >>= G.wrapM)) of",

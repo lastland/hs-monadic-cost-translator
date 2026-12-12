@@ -7,7 +7,12 @@ module Cost.Translate.Frontend.Resolve
     , booleanConstant
     ) where
 
-import Cost.Translate.Builtins (ValueBuiltin (..), builtinValue)
+import Cost.Translate.Builtins
+    ( ValueBuiltin (..)
+    , builtinValue
+    , consTarget
+    , nilTarget
+    )
 import Cost.Translate.Callable (callArity)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.ConstructorSites (Lookup (..))
@@ -51,8 +56,8 @@ constructorResolver env = Lookup named record adapter
 resolvedConstructor :: Env -> Name -> Maybe String
 resolvedConstructor env name
     | Just (Constructor con _ _) <- resolve env name = Just con
-    | Just ConsValue <- builtinValue name = Just "L.ConsT"
-    | Just NilValue <- builtinValue name = Just "L.NilT"
+    | Just ConsValue <- builtinValue name = Just consTarget
+    | Just NilValue <- builtinValue name = Just nilTarget
     | Just UnitValue <- builtinValue name = Just "()"
     | Just (BooleanValue value) <- builtinValue name = Just (show value)
     | otherwise = Nothing

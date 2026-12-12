@@ -2,12 +2,13 @@
 module FailureChecks (checkFailures) where
 
 import Control.Monad (forM, forM_, unless, when)
-import Cost.Translate (translateFile)
 import Data.List (findIndex, isInfixOf, isPrefixOf, tails)
 import GeneratedConstruction (checkGeneratedConstruction)
 import GeneratedModules (writeModule)
+import ObserverHarness (forOptimizations, runObserver, writeObserverSupport)
+import ObserverHarness qualified as Observer
 import ReferenceFailure
-    ( ExternalDiagnostic(..), bounded, externalFailure, noSetupOrCandidateFailure
+    ( ExternalDiagnostic(..), translatePublic, externalFailure, noSetupOrCandidateFailure
     , readLoggedProcess, requireProcessSuccess )
 import System.Directory
     ( createDirectoryIfMissing, doesFileExist, getTemporaryDirectory )
@@ -85,7 +86,7 @@ checkRejected root pragmas expected (label, name, declarations, marker) = do
     putStrLn ("PASS: failure boundary / " ++ label ++ " / no publish or replace")
   where
     reject source output site = do
-        result <- bounded ("failure translation " ++ source) (translateFile source output)
+        result <- translatePublic ("failure translation " ++ source) source output
         logText <- readFile (output ++ ".log")
         case result of
             Right () -> fail (label ++ ": unsupported failure was accepted")
@@ -200,21 +201,23 @@ checkRuntime root label sourceBody observerBody = do
     source <- writeModule sandbox name (unlines (sourceBody name))
     runChecked CompilationDiagnostic sandbox "ghc"
         ["-fno-code", "-v0", "-XGHC2021", "-i", "-outputdir", sandbox, source]
-    bounded ("failure translation " ++ source) (translateFile source output) >>=
+    translatePublic ("failure translation " ++ source) source output >>=
         either (externalFailure TranslationDiagnostic (label ++ ": translation")) pure
     checkGeneratedConstruction output
+    writeObserverSupport sandbox
     observer <- writeModule sandbox "Observer" (unlines (observerBody name target))
-    forM_ [0 :: Int, 2] $ \optimization -> do
-        let objects = sandbox </> ("O" ++ show optimization)
+    _ <- forOptimizations $ \optimization -> do
+        let objects = sandbox </> drop 1 optimization
             executable = objects </> "observe"
-        createDirectoryIfMissing True objects
-        runChecked CompilationDiagnostic objects "ghc"
+        runObserver executable
             ["--make", "-v0", "-Wall", "-Werror", "-Wno-name-shadowing",
-             "-XGHC2021", "-dynamic", "-fforce-recomp", "-O" ++ show optimization,
+             "-XGHC2021", "-dynamic", "-fforce-recomp", optimization,
              "-i", "-i" ++ sandbox, "-outputdir", objects,
              "-package", "MemoristANT", "-package", "QuickCheck",
-             observer, "-o", executable]
-        runChecked ComparisonDiagnostic objects executable []
+             observer] $ \origin program arguments -> do
+                 runChecked origin objects program arguments
+                 pure ""
+    pure ()
 
 runChecked ::
     ExternalDiagnostic -> FilePath -> FilePath -> [String] -> IO ()
@@ -278,14 +281,13 @@ acceptedSource name =
 
 observerHeader :: [String] -> String -> String -> [String]
 observerHeader imports source target =
-    ["module Main where",
-     "import Control.Monad (unless)",
+    Observer.observerHeader
+    (["import Control.Monad (unless)",
      "import qualified " ++ source ++ " as S",
      "import qualified " ++ target ++ " as G",
-     "import qualified Memorist.Memorist as M"] ++ imports ++
-    [
-     "cost :: M.MemoristM Int -> Integer",
-     "cost m = M.toInteger (M.calcCost (M.eval1 m) 0)",
+     "import ObserverSupport (scalarCost)"] ++ imports) ++
+    ["cost :: M.MemoristM Int -> Integer",
+      "cost = scalarCost",
      "check :: String -> Bool -> IO ()",
      "check label yes = unless yes (fail label)",
      "scalar :: String -> Int -> Int -> Integer -> M.MemoristM Int -> IO ()",

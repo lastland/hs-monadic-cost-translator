@@ -1,5 +1,11 @@
 module Cost.Translate.Foldable (foldableSupport) where
 
+import Cost.Translate.Builtins
+    ( justTarget
+    , nilTarget
+    , nothingTarget
+    , pairTarget
+    )
 import Cost.Translate.Output qualified as O
 
 foldableSupport :: [O.Decl]
@@ -54,7 +60,7 @@ concatMapDefault =
                         )
                     ]
                 )
-            , O.bind "nil" (O.call lazyName [O.ret (O.v "L.NilT")])
+            , O.bind "nil" (O.call lazyName [O.ret (O.v nilTarget)])
             ]
             (O.call foldrName (map O.v ["callback", "nil", containerArgument]))
     where
@@ -75,16 +81,16 @@ foldableInstances =
         (O.tc foldableName [O.t "M.MaybeT"])
         [ direct
             method
-            [ (O.conP "M.NothingT" [], force accumulatorName)
-            , (O.conP "M.JustT" [O.p elementName], invoke args)
+            [ (O.conP nothingTarget [], force accumulatorName)
+            , (O.conP justTarget [O.p elementName], invoke args)
             ]
         | (method, args) <- methods
         ]
     , O.instanceD
-        (O.tc foldableName [O.tc "M.PairT" [O.t "c"]])
+        (O.tc foldableName [O.tc pairTarget [O.t "c"]])
         [ direct
             method
-            [(O.conP "M.PairT" (map O.p ["_", elementName]), invoke args)]
+            [(O.conP pairTarget (map O.p ["_", elementName]), invoke args)]
         | (method, args) <- methods
         ]
     ]

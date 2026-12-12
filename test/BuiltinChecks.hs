@@ -2,9 +2,10 @@ module BuiltinChecks (checkBuiltinSupport, checkBuiltinIdentities) where
 
 import BuiltinHarness
 import Control.Monad (forM, forM_, unless)
-import Cost.Translate qualified
 import Data.List (isInfixOf)
 import GeneratedModules (writeModule)
+import ObserverHarness qualified as Observer
+import ReferenceFailure (ExternalDiagnostic(..), externalFailure, translatePublic)
 import System.Directory (doesFileExist)
 import System.FilePath ((</>), takeBaseName)
 
@@ -23,8 +24,8 @@ minimal = workspace "minimal" $ \root token -> do
     unless (all (`notElem` names) ["Scalar", "FoldableT", "GeneratedDemand"]
         && all (`notElem` imports) ["Memorist.Example.List", "Memorist.Data.List", "Test.QuickCheck"]) $
         fail ("unused support is public: " ++ show (names, imports))
-    observe root (unlines (take 3 observerHeader ++ ["import qualified " ++ takeBaseName output ++ " as G"]
-        ++ drop 3 observerHeader ++ ["main :: IO ()", "main = check \"minimal\" 12 1 (M.fromPure2 G.runM (5 :: Int) (7 :: Int))"]))
+    observe root (unlines (observerHeader ["import qualified " ++ takeBaseName output ++ " as G"]
+        ++ ["main :: IO ()", "main = check \"minimal\" 12 1 (M.fromPure2 G.runM (5 :: Int) (7 :: Int))"]))
 
 localPrelude :: IO ()
 localPrelude = workspace "localPrelude" $ \root token -> do
@@ -43,10 +44,9 @@ namespaces = workspace "namespaces" $ \root token -> do
     unless (all (`notElem` names) ["foldrT", "foldlT", "concatMapT", "Scalar"]
         && "Memorist.Example.List" `notElem` imports) $
         fail "a home constructor selected a class support block"
-    observe root (unlines (take 3 observerHeader ++
+    observe root (unlines (observerHeader
         ["import qualified " ++ takeBaseName output ++ " as G", "import qualified HomeTypes" ++ token ++ " as S"]
-        ++ drop 3 observerHeader ++
-        ["main :: IO ()", "main = check \"home type identity\" 7 1 (M.fromPure1 G.runM (S.Foldable 7))"]))
+        ++ ["main :: IO ()", "main = check \"home type identity\" 7 1 (M.fromPure1 G.runM (S.Foldable 7))"]))
 
 joint :: IO ()
 joint = workspace "joint" $ \root token -> do
@@ -75,9 +75,8 @@ signatures = workspace "signatures" $ \root token -> do
     (names, imports) <- surface root output
     unless ("FoldableT" `notElem` names && "Memorist.Example.List" `elem` imports) $
         fail "direct head must import ML without selecting Foldable"
-    observe root (unlines (take 3 observerHeader ++ ["import qualified " ++ takeBaseName output ++ " as G"]
-        ++ drop 3 observerHeader ++
-        ["main :: IO ()", "main = check \"direct head\" 7 2 (M.fromPure1 G.firstM ([7] :: [Int]))"]))
+    observe root (unlines (observerHeader ["import qualified " ++ takeBaseName output ++ " as G"]
+        ++ ["main :: IO ()", "main = check \"direct head\" 7 2 (M.fromPure1 G.firstM ([7] :: [Int]))"]))
 
 checkBuiltinIdentities :: IO ()
 checkBuiltinIdentities = checks "builtin-identities"
@@ -102,9 +101,10 @@ moduleIdentities = forM_
              "(" ++ operator ++ ") :: " ++ ty, "x " ++ operator ++ " y = " ++ body,
              "run :: Int -> " ++ if expected == "True" then "Bool" else "Int",
              "run x = x " ++ operator ++ " 3"])
-        Cost.Translate.translateFile source output >>= either fail pure
-        observe root (unlines (take 3 observerHeader ++ ["import qualified " ++ outputName ++ " as G"]
-            ++ drop 3 observerHeader ++ ["main :: IO ()",
+        translatePublic "builtin translation" source output >>=
+            either (externalFailure TranslationDiagnostic leaf) pure
+        observe root (unlines (observerHeader ["import qualified " ++ outputName ++ " as G"]
+            ++ ["main :: IO ()",
                 "main = check \"home defining module\" " ++ expected ++ " 2 (M.fromPure1 G.runM (7 :: Int))"]))
 
 homeTypes :: IO ()
@@ -118,10 +118,10 @@ homeTypes = forM_ cases $ \(label, declarations, observations) ->
         unless (all (`notElem` names) ["Scalar", "foldrT", "foldlT", "concatMapT"]
             && "Memorist.Example.List" `notElem` imports) $
             fail "home type spellings selected builtin class support"
-        observe root (unlines (take 3 observerHeader ++
+        observe root (unlines (observerHeader
             ["import qualified " ++ name ++ " as S",
              "import qualified " ++ takeBaseName output ++ " as G"]
-            ++ drop 3 observerHeader ++ ["main :: IO ()", "main = do"]
+            ++ ["main :: IO ()", "main = do"]
             ++ concatMap observation observations))
   where
     cases =
@@ -191,11 +191,11 @@ typeIndices = workspace "indices" $ \root token -> do
     file <- writeModule root "Provider" (provider [takeBaseName output])
     requireCompile root file
     observe root (unlines
-        (["{-# LANGUAGE DataKinds #-}", "module Main (main) where",
-          "import Control.Monad (unless)", "import qualified Memorist.Memorist as M",
+        (["{-# LANGUAGE DataKinds #-}"] ++ Observer.observerHeader
+         ["import Control.Monad (unless)",
           "import qualified Memorist.Data.List as L",
-          "import qualified " ++ name ++ " as S", "import qualified " ++ takeBaseName output ++ " as G",
-          "main :: IO ()", "main = do"]
+          "import qualified " ++ name ++ " as S", "import qualified " ++ takeBaseName output ++ " as G"]
+         ++ ["main :: IO ()", "main = do"]
          ++ concat
             [["  let result = M.eval1 (M.fromPure1 G." ++ label ++ "M (S.Index 7 :: S.Index " ++ index ++ "))",
               "      restored = M.abstract (M.value result) :: S.Index " ++ index,
@@ -225,7 +225,7 @@ classGates = forM_ [("Eq", True), ("Foldable", True), ("Show", False)] $ \(cls, 
     source <- writeModule root name (unlines
         (["module " ++ name ++ " where"] ++ declarations
          ++ ["keep :: " ++ cls ++ " a => a -> a", "keep x = x"]))
-    result <- Cost.Translate.translateFile source output
+    result <- translatePublic "builtin translation" source output
     exists <- doesFileExist output
     unless (either (diagnostic `isInfixOf`) (const False) result && not exists) $
         fail ("class gate changed: " ++ show result)
@@ -256,7 +256,7 @@ identities = workspace "identity" $ \root token -> do
     let imports = ["import qualified " ++ name ++ " as S", "import qualified " ++ takeBaseName output ++ " as G"]
         binary (fn, _) = "  check " ++ show fn ++ " (S." ++ fn ++ " 11 3) 1 (M.fromPure2 G." ++ fn ++ "M (11 :: Int) (3 :: Int))"
         unary fn ticks = "  check " ++ show fn ++ " (S." ++ fn ++ " 7) " ++ show ticks ++ " (M.fromPure1 G." ++ fn ++ "M (7 :: Int))"
-    observe root (unlines (take 3 observerHeader ++ imports ++ drop 3 observerHeader
+    observe root (unlines (observerHeader imports
         ++ ["main :: IO ()", "main = do"] ++ map binary (integerOps ++ comparisons)
         ++ ["  check \"/\" (S.fraction 11 3) 1 (M.fromPure2 G.fractionM (11 :: Double) (3 :: Double))",
             "  check \"&&\" False 1 (M.fromPure2 G.bothM False (error \"cold\" :: Bool))",
@@ -290,9 +290,9 @@ containers = workspace "containers" $ \root token -> do
         "optionalValue :: Int -> Maybe Int", "optionalValue x = Just x",
         "emptyOptional :: Maybe Int", "emptyOptional = Nothing",
         "cons :: Int -> [Int] -> [Int]", "cons x xs = x : xs"]
-    observe root (unlines (take 3 observerHeader ++
+    observe root (unlines (observerHeader
         ["import qualified " ++ name ++ " as S", "import qualified " ++ takeBaseName output ++ " as G"]
-        ++ drop 3 observerHeader ++ ["main :: IO ()", "main = do",
+        ++ ["main :: IO ()", "main = do",
         "  check \"list fold\" (S.list [1,2,3]) 8 (M.fromPure1 G.listM ([1,2,3] :: [Int]))",
         "  check \"primitive adapter\" (S.adapter [1,2,3]) 5 (M.fromPure1 G.adapterM ([1,2,3] :: [Int]))",
         "  check \"Maybe fold\" (S.optional (Just 7)) 3 (M.fromPure1 G.optionalM (Just (7 :: Int)))",
@@ -313,6 +313,6 @@ privateConstructor = workspace "private" $ \root token -> do
     let name = "Private" ++ token
     source <- writeModule root name (unlines ["module " ++ name ++ " (Hidden) where", "data Hidden = Secret Char"])
     -- The public facade must reject a source whose constructor cannot be imported.
-    result <- Cost.Translate.translateFile source (root </> "PrivateOutput.hs")
+    result <- translatePublic "builtin translation" source (root </> "PrivateOutput.hs")
     unless (either ("constructor" `isInfixOf`) (const False) result) $
         fail ("private constructor accepted: " ++ show result)

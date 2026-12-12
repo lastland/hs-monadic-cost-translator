@@ -2,14 +2,14 @@ module GrammarPropertyRunner (runProperties, runRejectionMatrix) where
 
 import Control.Exception (IOException, catch, displayException, throwIO, try)
 import Control.Monad (forM, forM_, unless, when)
-import Cost.Translate (translateFile)
 import Data.IORef (newIORef, atomicModifyIORef', readIORef, writeIORef)
 import GeneratedModules (writeModule)
 import GrammarPropertyCaller (caller)
 import GrammarPropertyScalars (scalarSource)
 import GrammarPropertySyntax
+import ObserverHarness (forOptimizations, runObserver, writeObserverSupport)
 import ReferenceFailure
-    ( FatalSetupFailure, ExternalDiagnostic(..), bounded
+    ( FatalSetupFailure, ExternalDiagnostic(..), translatePublicLogged
     , externalFailure, sourceDiagnostic, noSetupOrCandidateFailure
     , readLoggedProcess, requireProcessSuccess )
 import System.Directory (createDirectoryIfMissing, doesFileExist)
@@ -88,8 +88,8 @@ checkSpec dir policy spec = do
         run dir "pure-fno-code" (compilerArgs dir ++ ["-fno-code", pureFile])
         appendFile (dir </> "commands.log") ("translateFile " ++ show pureFile ++ " " ++
             show target ++ "\n")
-        result <- bounded ("translateFile " ++ pureFile ++ " " ++ target) (translateFile pureFile target)
-        appendFile (dir </> "commands.log") (show result ++ "\n")
+        result <- translatePublicLogged ("translateFile " ++ pureFile ++ " " ++ target) pureFile target $
+            \outcome -> appendFile (dir </> "commands.log") (show outcome ++ "\n")
         case result of
             Left diagnostic -> do
                 logExists <- doesFileExist (target ++ ".log")
@@ -109,8 +109,9 @@ checkSpec dir policy spec = do
     case policy of
         RejectValues{} -> pure ()
         CoreOnly -> do
-            observations <- forM [(alpha, optimization) | alpha <- [False, True], optimization <- ["-O0", "-O2"]] $
-                \(alpha, optimization) -> do
+            writeObserverSupport dir
+            observations <- fmap concat $ forM [False, True] $ \alpha ->
+                forOptimizations $ \optimization -> do
                     let leaf = (if alpha then "alpha" else "original") ++ optimization
                         build = dir </> leaf
                         binary = build </> "client"
@@ -119,11 +120,14 @@ checkSpec dir policy spec = do
                     let args = compilerArgs build ++ ["-i" ++ dir, "-package", "MemoristANT",
                             "-package", "QuickCheck", optimization, mainFile]
                     run build "client-fno-code" (args ++ ["-fno-code"])
-                    run build "client-build" (args ++ ["-dynamic", "-o", binary])
-                    result@(_, out, _) <- readLoggedProcess ("client " ++ binary)
-                        (build </> "commands.log") binary []
-                    writeFile (build </> "observations.log") out
-                    _ <- requireProcessSuccess ComparisonDiagnostic ("client " ++ binary) result
+                    out <- runObserver binary (args ++ ["-dynamic"]) $ \origin executable arguments ->
+                        case origin of
+                            CompilationDiagnostic -> run build "client-build" arguments >> pure ""
+                            _ -> do
+                                result@(_, observed, _) <- readLoggedProcess ("client " ++ binary)
+                                    (build </> "commands.log") executable arguments
+                                writeFile (build </> "observations.log") observed
+                                requireProcessSuccess origin ("client " ++ binary) result
                     putStrLn ("RUNTIME " ++ leaf ++ " observations=" ++ show (length (lines out)))
                     pure out
             case observations of

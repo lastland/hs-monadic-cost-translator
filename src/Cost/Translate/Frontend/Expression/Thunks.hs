@@ -19,7 +19,7 @@ module Cost.Translate.Frontend.Expression.Thunks
 import Control.Monad (guard)
 import Control.Monad.Trans.Class (MonadTrans (lift))
 import Control.Monad.Trans.Identity (IdentityT (..))
-import Cost.Translate.Builtins (ValueBuiltin (..), builtinValue)
+import Cost.Translate.Builtins (ValueBuiltin (..), builtinValue, nilTarget)
 import Cost.Translate.Frontend.Allocation (freshPrimed)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Gates (locatedAt)
@@ -76,7 +76,7 @@ emitVariable env located name =
                 Right (O.ret (O.v (show value)))
         Nothing
             | builtinValue name == Just NilValue ->
-                Right (O.ret (O.v "L.NilT"))
+                Right (O.ret (O.v nilTarget))
         Nothing ->
             locatedAt (getLocA located) $
                 Left

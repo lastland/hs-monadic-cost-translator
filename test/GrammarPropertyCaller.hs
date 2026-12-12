@@ -4,22 +4,21 @@ import Data.Char (chr)
 import Data.List (intercalate)
 import GrammarPropertyScalars (scalarCases)
 import GrammarPropertySyntax
+import ObserverHarness (observerHeader)
 
 -- Each client imports one pure/generated pair. In particular, two generated
 -- Char-support orphan instances never have to coexist in the same executable.
 -- The runner compares this client's complete observations across alpha and -O.
 caller :: Bool -> Spec -> String
 caller alpha spec = unlines $
-    ["{-# LANGUAGE FlexibleContexts, TypeFamilies #-}"
-    ,"module Main where"
-    ,"import Control.Exception (SomeException, evaluate, try)"
+    ["{-# LANGUAGE FlexibleContexts, TypeFamilies #-}"] ++ observerHeader
+    ["import Control.Exception (SomeException, evaluate, try)"
     ,"import Control.Monad (forM_, unless)"
-    ,"import qualified Memorist.Memorist as M"
+    ,"import ObserverSupport (ticks)"
     ,"import qualified " ++ moduleName ns ++ " as P"
     ,"import qualified " ++ generatedModule ns ++ " as G"
-    ,"ticks :: M.Demand a => M.MemoristM a -> Integer"
-    ,"ticks action = let r = M.eval1 action in M.toInteger (M.calcCost r (M.fullDemand (M.value r)))"
-    ,"assert :: String -> Bool -> IO ()"
+    ] ++
+    ["assert :: String -> Bool -> IO ()"
     ,"assert label ok = unless ok (fail label)"
     ,"bottoms :: IO () -> IO ()"
     ,"bottoms action = do"

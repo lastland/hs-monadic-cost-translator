@@ -3,12 +3,14 @@
 module ReferenceFailure
     ( FatalSetupFailure(..), fatalSetupFailure
     , ExternalDiagnostic(..), externalFailure
-    , bounded, checkProcessCrash, sourceDiagnostic, noSetupOrCandidateFailure
+    , bounded, translatePublic, translatePublicLogged
+    , checkProcessCrash, sourceDiagnostic, noSetupOrCandidateFailure
     , readLoggedProcess, requireProcessSuccess
     ) where
 
 import Control.Exception (Exception, throwIO)
 import Control.Monad (unless)
+import Cost.Translate (translateFile)
 import Data.Char (isDigit, isSpace)
 import Data.List (isInfixOf, isPrefixOf, stripPrefix)
 import GHC.Settings.Config (cProjectVersion)
@@ -30,6 +32,21 @@ bounded :: String -> IO a -> IO a
 bounded label action = do
     result <- timeout (120 * 1000000) action
     maybe (fatalSetupFailure (label ++ " timed out")) pure result
+
+-- Rejection tests need the public diagnostic, but must not accept setup failures.
+translatePublic :: String -> FilePath -> FilePath -> IO (Either String ())
+translatePublic context source output =
+    translatePublicLogged context source output (const (pure ()))
+
+translatePublicLogged ::
+    String -> FilePath -> FilePath -> (Either String () -> IO ()) -> IO (Either String ())
+translatePublicLogged context source output logResult = do
+    result <- bounded context (translateFile source output)
+    logResult result
+    case result of
+        Left diagnostic | isSetup TranslationDiagnostic diagnostic ->
+            externalFailure TranslationDiagnostic context diagnostic
+        _ -> pure result
 
 -- Retain the command before starting, including when the process times out.
 -- Keep raw results for negative compiler checks and additional stdout artifacts.

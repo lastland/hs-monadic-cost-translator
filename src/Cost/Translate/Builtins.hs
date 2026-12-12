@@ -11,6 +11,11 @@ module Cost.Translate.Builtins
     , containerBuiltins
     , runtimeTyCons
     , visibleArguments
+    , nilTarget
+    , consTarget
+    , pairTarget
+    , justTarget
+    , nothingTarget
     ) where
 
 import Data.List (find, nub)
@@ -195,19 +200,26 @@ constructorBuiltins =
     [ (nilDataCon, "[]", Just NilValue)
     , (consDataCon, ":", Just ConsValue)
     , (unitDataCon, "()", Just UnitValue)
-    , (tupleDataCon Boxed 2, "(,)", Just (LibraryConstructor "M.PairT" 2))
+    , (tupleDataCon Boxed 2, "(,)", Just (LibraryConstructor pairTarget 2))
     , (trueDataCon, "Prelude.True", Just (BooleanValue True))
     , (falseDataCon, "Prelude.False", Just (BooleanValue False))
-    , (justDataCon, "Prelude.Just", Just (LibraryConstructor "M.JustT" 1))
+    , (justDataCon, "Prelude.Just", Just (LibraryConstructor justTarget 1))
     ,
         ( nothingDataCon
         , "Prelude.Nothing"
-        , Just (LibraryConstructor "M.NothingT" 0)
+        , Just (LibraryConstructor nothingTarget 0)
         )
     , (ordLTDataCon, "Prelude.LT", Nothing)
     , (ordEQDataCon, "Prelude.EQ", Nothing)
     , (ordGTDataCon, "Prelude.GT", Nothing)
     ]
+
+nilTarget, consTarget, pairTarget, justTarget, nothingTarget :: String
+nilTarget = "L.NilT"
+consTarget = "L.ConsT"
+pairTarget = "M.PairT"
+justTarget = "M.JustT"
+nothingTarget = "M.NothingT"
 
 visibleArguments :: TyCon -> [a] -> [a]
 visibleArguments tc args =

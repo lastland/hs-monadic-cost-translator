@@ -53,7 +53,7 @@ charSupport =
     [ O.instanceD
         (O.tc "M.Repr" [char])
         [ O.assoc "Rep" [char] char
-        , O.val "reprM" [] (O.v "pure")
+        , O.val "reprM" [] O.pureValue
         , O.val "abstract" [characterPattern] character
         ]
     , O.instanceD
@@ -66,7 +66,7 @@ charSupport =
         [O.val "minDemand" [characterPattern] character]
     , O.instanceD
         (O.tc "M.DemandArb" [char])
-        [O.val "arbDemandFrom" [] (O.v "pure")]
+        [O.val "arbDemandFrom" [] O.pureValue]
     ]
     where
         char = O.t "Char"

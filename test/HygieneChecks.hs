@@ -2,7 +2,7 @@ module HygieneChecks (checkNameHygiene) where
 
 import Control.Exception (IOException, try)
 import Control.Monad (forM, forM_, unless, when)
-import Cost.Translate (generatedName, translateFile)
+import Cost.Translate (generatedName)
 import Data.Char (isAlpha, isAlphaNum, isUpper)
 import Data.List (isPrefixOf, nub, stripPrefix)
 import Data.Maybe (isNothing)
@@ -15,8 +15,10 @@ import GHC.Types.Name.Occurrence (NameSpace, mkOccName, tcName, dataName, varNam
 import GHC.Types.Name.Occurrence qualified as Occ
 import GHC.Types.SrcLoc (noSrcSpan)
 import GHC.Types.Unique (mkUniqueGrimily)
+import ObserverHarness (runObserver, writeObserverSupport)
+import ObserverHarness qualified as Observer
 import ReferenceFailure
-    ( ExternalDiagnostic(..), bounded, externalFailure
+    ( ExternalDiagnostic(..), translatePublic, externalFailure
     , readLoggedProcess, requireProcessSuccess )
 import System.Directory (getTemporaryDirectory)
 import System.FilePath ((</>), takeFileName, takeDirectory, takeBaseName)
@@ -122,17 +124,15 @@ datatypeObservation value name =
 
 observerHeader :: String -> String -> [String]
 observerHeader source output =
-    [ "{-# LANGUAGE DataKinds #-}"
-    , "module Main where"
-    , "import Control.Monad (unless)"
+    ["{-# LANGUAGE DataKinds #-}"] ++ Observer.observerHeader
+    [ "import Control.Monad (unless)"
     , "import qualified " ++ source ++ " as S"
     , "import qualified " ++ output ++ " as G"
-    , "import qualified Memorist.Memorist as M"
-    , "scalar :: String -> Int -> M.MemoristM Int -> Integer -> IO ()"
+    , "import ObserverSupport (valueAndCost)"
+    ] ++
+    [ "scalar :: String -> Int -> M.MemoristM Int -> Integer -> IO ()"
     , "scalar label expected program ticks = do"
-    , "  let result = M.eval1 program"
-    , "      actual = M.value result"
-    , "      cost = M.toInteger (M.calcCost result (M.fullDemand actual))"
+    , "  let (actual, cost) = valueAndCost program"
     , "  unless (actual == expected && cost == ticks)"
     , "    (fail (label ++ show (actual, expected, cost, ticks)))"
     ]
@@ -148,14 +148,18 @@ specimen root label contents = do
         (input, observation) = contents sourceModule outputModule
     putStrLn ("Hygiene fixtures and logs: " ++ sandbox)
     sourcePath <- writeModule sandbox sourceModule input
-    result <- bounded ("hygiene translation in " ++ sandbox) (translateFile sourcePath outputPath)
+    result <- translatePublic ("hygiene translation in " ++ sandbox) sourcePath outputPath
     either (externalFailure TranslationDiagnostic ("translation failed in " ++ sandbox)) pure result
+    writeObserverSupport sandbox
     observer <- writeModule sandbox "Observe" observation
-    runProcess CompilationDiagnostic sandbox "compile" "ghc"
+    _ <- runObserver executable
         ["--make", "-v0", "-fno-write-interface", "-i" ++ sandbox,
          "-odir", sandbox, "-hidir", sandbox, "-package", "MemoristANT",
-         "-package", "QuickCheck", observer, "-o", executable]
-    runProcess ComparisonDiagnostic sandbox "observe" executable []
+         "-package", "QuickCheck", observer] $ \origin program arguments ->
+             let processLabel = case origin of
+                     CompilationDiagnostic -> "compile"
+                     _ -> "observe"
+             in runProcess origin sandbox processLabel program arguments
     when (label == "prelude") (checkPreludeImports outputPath)
 
 -- This checks the import contract only; each publication is compiled and observed first.
@@ -213,7 +217,7 @@ supportInventory root = do
          , "module " ++ sourceModule ++ " where"
          , "data HygieneAnchor = HygieneAnchor Int"
          ] ++ inventoryConstraints ++ inventorySharing))
-    bounded ("hygiene inventory translation in " ++ sandbox) (translateFile source output) >>=
+    translatePublic ("hygiene inventory translation in " ++ sandbox) source output >>=
         either (externalFailure TranslationDiagnostic ("inventory translation in " ++ sandbox)) pure
     exports <- exportsOf (Just output) [outputModule]
     let support = filter (not . anchor . Occ.occNameString) exports
@@ -518,10 +522,9 @@ sharingNames root = specimen root "sharing" $ \source output ->
             | name <- ["hygieneViews", "hygieneScopedViews"], value <- [0, 6 :: Int]])
     )
 
-runProcess :: ExternalDiagnostic -> FilePath -> String -> FilePath -> [String] -> IO ()
+runProcess :: ExternalDiagnostic -> FilePath -> String -> FilePath -> [String] -> IO String
 runProcess origin sandbox label program arguments = do
     result <- readLoggedProcess context (sandbox </> (label ++ ".log")) program arguments
-    _ <- requireProcessSuccess origin context result
-    pure ()
+    requireProcessSuccess origin context result
   where
     context = label ++ " in " ++ sandbox

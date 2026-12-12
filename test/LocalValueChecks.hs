@@ -2,13 +2,14 @@ module LocalValueChecks (checkLocalValues) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM, forM_, unless, when)
-import Cost.Translate (translateFile)
 import Data.Char (isAlphaNum)
 import Data.List (intercalate, isInfixOf)
 import GeneratedModules (writeModule)
+import ObserverHarness (forOptimizations, runObserver, writeObserverSupport)
 import Paths_cost_translate (getDataFileName)
 import ReferenceFailure
-    ( ExternalDiagnostic(..), bounded, externalFailure, sourceDiagnostic, noSetupOrCandidateFailure
+    ( ExternalDiagnostic(..), translatePublic, translatePublicLogged
+    , externalFailure, sourceDiagnostic, noSetupOrCandidateFailure
     , readLoggedProcess, requireProcessSuccess )
 import System.Directory (createDirectoryIfMissing, doesFileExist, getTemporaryDirectory)
 import System.FilePath ((</>), (<.>), takeDirectory, takeFileName)
@@ -206,9 +207,9 @@ checkRejected specimen source = do
         when existing $ do
             _ <- writeModule directory outputName sentinel
             pure ()
-        result <- bounded "translateFile" (translateFile source output)
-        appendFile (sandbox </> "translation.log")
-            (unlines [rejectionName specimen, show existing, show result])
+        result <- translatePublicLogged "translateFile" source output $ \outcome ->
+            appendFile (sandbox </> "translation.log")
+                (unlines [rejectionName specimen, show existing, show outcome])
         present <- doesFileExist output
         intact <- if existing && present then (== sentinel) <$> readContents output
             else pure (not existing && not present)
@@ -241,22 +242,26 @@ checkPositive root = do
     source <- writeModule sandbox origin sourceText
     _ <- runProcess CompilationDiagnostic sandbox "positive pure source" "ghc"
         (compilerArgs sandbox ++ ["-w", "-fno-code", source])
-    result <- bounded "positive translateFile" (translateFile source output)
+    result <- translatePublic "positive translateFile" source output
     either (externalFailure TranslationDiagnostic ("positive translation in " ++ sandbox)) pure result
+    writeObserverSupport sandbox
     clientTemplate <- fixture "Client.hs" >>= readContents
     clientOrigin <- replaceLine "import qualified LocalValueOrigin as P"
         ("import qualified " ++ origin ++ " as P") clientTemplate
     clientText <- replaceLine "import qualified LocalValueTarget as G"
         ("import qualified " ++ target ++ " as G") clientOrigin
     client <- writeModule sandbox "Client" clientText
-    observations <- forM ["-O0", "-O2"] $ \optimization -> do
+    observations <- forOptimizations $ \optimization -> do
         let directory = sandbox </> optimization
             executable = directory </> "observe"
-        createDirectoryIfMissing True directory
-        _ <- runProcess CompilationDiagnostic directory "positive client compilation" "ghc"
+        runObserver executable
             (compilerArgs directory ++ ["-i" ++ sandbox, "-package", "MemoristANT",
-             "-package", "QuickCheck", "-w", optimization, "-dynamic", client, "-o", executable])
-        runProcess ComparisonDiagnostic directory "positive client" executable []
+             "-package", "QuickCheck", "-w", optimization, "-dynamic", client]) $
+             \category program arguments ->
+                 let label = case category of
+                         CompilationDiagnostic -> "positive client compilation"
+                         _ -> "positive client"
+                 in runProcess category directory label program arguments
     case observations of
         [first, second]
             | first == second, "PASS local-value laws" `isInfixOf` first -> pure ()

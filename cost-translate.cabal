@@ -161,6 +161,7 @@ test-suite cost-translate-test
                      ReferenceSelection
                      ReferenceExecution
                      ReferenceFailure
+                     ObserverHarness
                      ReferenceSelectionTests
                      GeneratedChecks
                      GeneratedModules

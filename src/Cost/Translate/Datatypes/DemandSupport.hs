@@ -17,7 +17,7 @@ generationSupport char =
         : fieldSupport
         ++ [ O.instanceD
                 (generatedDemand (O.t (builtinSource ty)))
-                [O.val generationName [O.p "_"] (O.v "pure")]
+                [O.val generationName [O.p "_"] O.pureValue]
            | ty <- scalarBuiltins
            , char || not (builtinChar ty)
            ]

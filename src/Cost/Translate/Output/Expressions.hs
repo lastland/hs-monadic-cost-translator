@@ -2,6 +2,7 @@ module Cost.Translate.Output.Expressions
     ( v
     , app
     , call
+    , pureValue
     , ret
     , applicative
     , integer
@@ -46,8 +47,11 @@ app =
 call :: String -> [Expr] -> Expr
 call = app . v
 
+pureValue :: Expr
+pureValue = v "Prelude.pure"
+
 ret :: Expr -> Expr
-ret x = call "Prelude.pure" [x]
+ret x = app pureValue [x]
 
 applicative :: Expr -> [Expr] -> Expr
 applicative f [] = ret f
