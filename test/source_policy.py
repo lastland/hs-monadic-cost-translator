@@ -23,6 +23,7 @@ from source_policy_metrics import FactsError, FileFacts, decode_facts, measure
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "scripts" / "source-policy.json"
 FORMAT_PASSES = 16
+VERSION_PATTERN = re.compile(r"[0-9]+(?:\.[0-9]+)+")
 
 
 class PolicyError(Exception):
@@ -94,7 +95,7 @@ def load_config() -> PolicyConfig:
     fields = object_fields(decoded, "configuration")
     tools: dict[str, str] = {}
     for key, value in object_fields(fields.get("tools"), "tools").items():
-        if not isinstance(value, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", value):
+        if not isinstance(value, str) or not VERSION_PATTERN.fullmatch(value):
             raise PolicyError("source-policy: configuration: expected tool version for " + key)
         tools[key] = value
     if set(tools) != {"ghc", "hlint", "shellcheck", "fourmolu"}:
@@ -141,26 +142,35 @@ def tool_executable(
     name: str, config: PolicyConfig, root: Path, *, override: str | None = None,
 ) -> str:
     chosen = override if override is not None else os.environ.get(name.upper())
+    pin = config.tools[name]
     # Cabal and Stack can both install hlint. An explicit override is binding.
     paths: Sequence[str | None] = (None,)
     if name == "hlint" and chosen is None:
         paths = list(dict.fromkeys(directory or "." for directory in os.get_exec_path()))
-    first_version: str | None = None
+    first: tuple[str, str] | None = None
     for path in paths:
         executable = shutil.which(name if chosen is None else chosen, path=path)
         if executable is None:
             continue
         executable = str(Path(executable).absolute())
         version = tool_version(name, executable, root)
-        if version == config.tools[name]:
+        if version == pin:
             return executable
-        if first_version is None:
-            first_version = version
-    if first_version is None:
-        raise PolicyError("source-policy: tool: " + name + " " + config.tools[name]
-                          + " is required (executable not found)")
-    raise PolicyError("source-policy: tool: unsupported " + name + " " + first_version
-                      + "; required " + config.tools[name])
+        if first is None:
+            first = executable, version
+
+    local_hlint = name == "hlint" and not any(
+        os.environ.get(key, "").lower() in {"true", "1"} for key in ("CI", "GITHUB_ACTIONS")
+    )
+    if first is None:
+        required = name if local_hlint else f"{name} {pin}"
+        raise PolicyError(f"source-policy: tool: {required} is required (executable not found)")
+    executable, version = first
+    if local_hlint:
+        print(f"source-policy: warning: using HLint {version}; CI requires {pin} and may report different hints",
+              file=sys.stderr)
+        return executable
+    raise PolicyError(f"source-policy: tool: unsupported {name} {version}; required {pin}")
 
 
 def tool_version(name: str, executable: str, root: Path) -> str:
@@ -169,6 +179,8 @@ def tool_version(name: str, executable: str, root: Path) -> str:
     if result.returncode:
         raise PolicyError("source-policy: tool: cannot query " + name + " version")
     version = result.stdout.strip()
+    if name == "hlint" and not VERSION_PATTERN.fullmatch(version):
+        raise PolicyError("source-policy: tool: invalid hlint version")
     if name == "shellcheck":
         matched = re.search(r"(?m)^version: ([0-9.]+)$", version)
         version = matched.group(1) if matched else "unknown"

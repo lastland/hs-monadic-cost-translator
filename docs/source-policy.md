@@ -8,22 +8,26 @@ lint. Local validation, the optional Git hook, and CI use the same checks.
 All three validation commands need Git and the GHC version in
 [`scripts/source-policy.json`](../scripts/source-policy.json).
 
-- Runtime-free validation uses Cabal, Python 3, `make`, and the pinned
-  Fourmolu, HLint, and ShellCheck versions.
+- Runtime-free validation uses Cabal, Python 3, `make`, HLint, and the pinned
+  Fourmolu and ShellCheck versions.
 - `reference` and `integration` need Stack and the
   [pinned `hs-pbt/` checkout](runtime.md). `reference` also needs Python 3,
-  `make`, and the pinned HLint version.
+  `make`, and HLint.
 
 Standalone staged checks need Git; the shared working-tree checks do not need
-Git metadata. The scripts do not install tools; missing tools and version
-mismatches fail rather than skip a check.
+Git metadata. The scripts do not install tools. Missing tools fail validation.
 
 Set `GHC`, `FOURMOLU`, `HLINT`, or `SHELLCHECK` to select an executable. Use an
 absolute executable path when running staged checks, because those checks run
-inside a temporary source tree. The selected versions must still match the pins.
-If `HLINT` is unset, source and reference validation look for the first `hlint`
-on `PATH` that reports the pinned version. Reference validation passes its
-absolute path to Stack so manual examples and generated code use the same linter.
+inside a temporary source tree.
+
+CI requires the pinned HLint version. Local source, staged, and reference checks
+prefer that version anywhere on `PATH`. If it is unavailable, they use the first
+`hlint` on `PATH`. Setting `HLINT` selects that executable directly. Local checks
+warn when the selected version differs from CI's, and lint findings still fail
+validation. To enforce the CI version locally, run `CI=true sh scripts/check-hlint.sh`.
+Reference validation passes the selected absolute path to Stack so manual
+examples and generated code use the same linter.
 
 Repository configuration lives in `fourmolu.yaml`, `.hlint.yaml`, and
 `.shellcheckrc`. The shared JSON contains the source limits and shell-discovery
@@ -47,7 +51,7 @@ sh scripts/check-hlint.sh
 sh scripts/validate.sh --check-compiler
 sh scripts/validate.sh --print-compiler
 
-# Locate the pinned linter for one-off checks.
+# Locate the selected linter for one-off checks.
 python3 test/source_policy.py print-hlint
 
 # Source checks, regressions, warning-clean build, and runtime-free tests.
@@ -153,7 +157,7 @@ python3 test/examples_check.py
 ```
 
 The staged regressions create disposable repositories and exercise the actual
-hook and shared commands with installed pinned tools. They verify staged versus
+hook and shared commands with the installed tools. They verify staged versus
 unstaged behavior and check that the index and working files remain unchanged.
 
 CI runs the [three local validation commands](#everyday-commands) on every push

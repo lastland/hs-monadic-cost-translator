@@ -395,7 +395,7 @@ class CompilerPreflightTests(unittest.TestCase):
         (self.tools / "python3").unlink()
         self.assert_selected(self.run_script("--check-compiler"), compiler, build=False)
 
-    def test_reference_passes_pinned_hlint_to_stack_and_rejects_bad_overrides_before_make(self) -> None:
+    def test_reference_hlint_selection_and_ci_pin(self) -> None:
         self.env["GHC"] = str(self.installation())
         self.write_tool(self.tools / "git", 'case "$1" in config) echo "submodule.hs-pbt.path hs-pbt";; *) echo pin;; esac\n')
         self.write_tool(self.tools / "make", self.record("make"))
@@ -411,10 +411,17 @@ class CompilerPreflightTests(unittest.TestCase):
                     self.env["HLINT"] = override
                 result = self.run_script("reference")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn("HLINT=" + str(expected) + "\n", result.stdout)
+                self.assertIn("HLINT=" + str(expected), result.stdout.splitlines())
+                self.assertNotIn("warning", result.stderr)
+
+        self.env["HLINT"] = str(old)
+        local = self.run_script("reference")
+        self.assertEqual(local.returncode, 0, local.stdout + local.stderr)
+        self.assertIn("HLINT=" + str(old), local.stdout.splitlines())
+        self.assertIn("warning", local.stderr)
 
         self.log.write_text("")
-        self.env["HLINT"] = str(old)
+        self.env["GITHUB_ACTIONS"] = "true"
         rejected = self.run_script("reference")
         self.assertNotEqual(rejected.returncode, 0)
         self.assertIn("unsupported hlint 3.5; required 3.10", rejected.stderr)

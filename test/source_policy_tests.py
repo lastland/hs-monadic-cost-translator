@@ -115,9 +115,14 @@ class SourcePolicyCommands(unittest.TestCase):
     def command(
         self, *arguments: str, environment: Mapping[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
+        env = os.environ.copy()
+        if arguments and arguments[0] in ("hlint", "print-hlint"):
+            for name in ("HLINT", "CI", "GITHUB_ACTIONS"):
+                env.pop(name, None)
+        env.update(environment or {})
         return subprocess.run(
             [sys.executable, str(DRIVER), *arguments, "--root", str(self.root)],
-            env=dict(os.environ, **(environment or {})),
+            env=env,
             capture_output=True,
             text=True,
             check=False,
@@ -212,13 +217,50 @@ class SourcePolicyCommands(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stderr, "source-policy: tool: unsupported fourmolu 0.0.0.0; required 0.21.0.0\n")
 
-    def test_wrong_hlint_version_is_not_accepted(self) -> None:
-        tool = self.root / "wrong linter"
-        tool.write_text('#!/bin/sh\nprintf "3.5\\n"\n')
+    def hlint_fixture(self, version: str, status: int = 0) -> Path:
+        tool = self.root / version / "hlint"
+        tool.parent.mkdir()
+        tool.write_text(
+            '#!/bin/sh\nif [ "$1" = "--numeric-version" ]; then\n'
+            f'    echo "{version}"\n    exit {status}\nfi\n'
+            'echo "src/Example.hs:2:1: Suggestion: Redundant id"\nexit 1\n'
+        )
         tool.chmod(0o755)
-        result = self.command("hlint", environment={"HLINT": str(tool)})
+        return tool
+
+    def test_unpinned_hlint_uses_first_install_locally_and_fails_in_ci(self) -> None:
+        first = self.hlint_fixture("3.5")
+        second = self.hlint_fixture("3.9")
+        path = os.pathsep.join((str(first.parent), str(second.parent)))
+        result = self.command("print-hlint", environment={"PATH": path})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, str(first.absolute()) + "\n")
+        for text in ("warning", "3.5", "3.10"):
+            self.assertIn(text, result.stderr.lower())
+        for flag in ("CI", "GITHUB_ACTIONS"):
+            with self.subTest(flag=flag):
+                rejected = self.command("print-hlint", environment={"PATH": path, flag: "true"})
+                self.assertEqual(rejected.returncode, 1)
+                self.assertEqual(rejected.stdout, "")
+                self.assertEqual(rejected.stderr, "source-policy: tool: unsupported hlint 3.5; required 3.10\n")
+
+    def test_unpinned_hlint_findings_are_fatal_locally(self) -> None:
+        for directory in ("src", "app", "test/reference"):
+            (self.root / directory).mkdir(parents=True)
+        (self.root / "src/Example.hs").write_text("module Example where\nvalue = id 1\n")
+        tool = self.hlint_fixture("3.5")
+        result = self.command("hlint", environment={"PATH": str(tool.parent)})
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stderr, "source-policy: tool: unsupported hlint 3.5; required 3.10\n")
+        self.assertIn("Redundant id", result.stderr)
+
+    def test_local_hlint_requires_a_valid_version_query(self) -> None:
+        for version, status in (("not-a-version", 0), ("3.5", 1)):
+            with self.subTest(version=version, status=status):
+                tool = self.hlint_fixture(version, status)
+                result = self.command("print-hlint", environment={"PATH": str(tool.parent)})
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("hlint version", result.stderr)
 
     def test_hlint_script_keeps_all_existing_coverage_and_ignores_global_suppression(self) -> None:
         names = ("src/Example.hs", "app/Main.hs", "test/Probe.hs", "test/reference/Reference.hs")
@@ -538,14 +580,19 @@ class SourcePolicyCommands(unittest.TestCase):
 
     def test_missing_required_tools_fail_explicitly_even_for_empty_roots(self) -> None:
         (self.root / "src").mkdir()
-        cases = [("check", "fourmolu", "0.21.0.0"), ("check", "ghc", "9.10.3"),
-                 ("shell", "shellcheck", "0.11.0"), ("hlint", "hlint", "3.10")]
-        for command, name, version in cases:
-            with self.subTest(tool=name):
-                result = self.command(command, environment={name.upper(): str(self.root / "absent tool")})
+        missing = str(self.root / "absent tool")
+        cases = [
+            ("check", {"FOURMOLU": missing}, "fourmolu 0.21.0.0"),
+            ("check", {"GHC": missing}, "ghc 9.10.3"),
+            ("shell", {"SHELLCHECK": missing}, "shellcheck 0.11.0"),
+            ("hlint", {"HLINT": missing}, "hlint"),
+            ("hlint", {"PATH": str(self.root), "CI": "true"}, "hlint 3.10"),
+        ]
+        for command, environment, tool in cases:
+            with self.subTest(tool=tool):
+                result = self.command(command, environment=environment)
                 self.assertEqual(result.returncode, 1)
-                self.assertEqual(result.stderr, "source-policy: tool: " + name + " " + version
-                                 + " is required (executable not found)\n")
+                self.assertEqual(result.stderr, f"source-policy: tool: {tool} is required (executable not found)\n")
 
     def test_wrong_shellcheck_version_is_rejected(self) -> None:
         executable = self.root / "old shellcheck"
