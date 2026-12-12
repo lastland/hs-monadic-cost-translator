@@ -126,6 +126,7 @@ library translator-internal
         Cost.Translate.Output.Expressions
         Cost.Translate.Output.Modules
         Cost.Translate.Output.Patterns
+        Cost.Translate.Output.Runtime
         Cost.Translate.Output.Statements
         Cost.Translate.Output.Types
     build-depends:

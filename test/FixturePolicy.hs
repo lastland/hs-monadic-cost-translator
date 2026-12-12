@@ -65,8 +65,8 @@ checkFixturePolicy = do
     checkGeneratedWrites flags
     forM_ ["test/Main.hs", "test/HygieneChecks.hs", "test/GeneratedModules.hs",
            "test/ModuleNameChecks.hs",
-            "test/BuiltinChecks.hs", "test/BuiltinHarness.hs", "test/BuiltinCharChecks.hs",
-            "test/ObserverHarness.hs", "test/ObserverSupport.hs",
+           "test/BuiltinChecks.hs", "test/BuiltinHarness.hs", "test/BuiltinCharChecks.hs",
+           "test/ObserverHarness.hs", "test/ObserverSupport.hs",
            "test/FailureChecks.hs", "test/LocalValueChecks.hs",
            "test/local-value-controls/Source.hs", "test/local-value-controls/Client.hs",
            "test/GrammarProperties.hs", "test/GrammarPropertyRunner.hs",

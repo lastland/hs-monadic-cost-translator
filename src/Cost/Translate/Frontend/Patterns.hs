@@ -109,7 +109,7 @@ inspect env facts subject scalar checks end = case Map.lookup pos facts of
         pos = position subject
         name = matchedName subject
         matched = O.v name
-        force = O.doE [O.bind name (O.call "M.force" [reference subject])]
+        force = O.doE [O.bind name (O.force (reference subject))]
         inspected fs value wrap = do
             route <- soleRoute env fs checks
             let test = compileChecks env fs value (NE.toList checks)

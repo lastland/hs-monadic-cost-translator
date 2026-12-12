@@ -59,7 +59,7 @@ emitRepr c =
             (reprWitnesses c)
             ( O.applicative
                 (O.v (targetCon c))
-                [O.call "M.lazy" [O.call "M.reprM" [O.v x]] | x <- fieldNames c]
+                [O.lazyThunk (O.call "M.reprM" [O.v x]) | x <- fieldNames c]
             )
 
 emitAbstract :: Constructor -> O.Decl
@@ -72,4 +72,4 @@ emitAbstract c =
                 [abstractField x | x <- fieldNames c]
             )
     where
-        abstractField x = O.call "M.abstract" [O.call "M.tval" [O.v x]]
+        abstractField x = O.call "M.abstract" [O.tval (O.v x)]

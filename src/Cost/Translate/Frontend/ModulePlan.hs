@@ -18,7 +18,7 @@ import Cost.Translate.Frontend.Resolve
     ( constructorResolver
     , resolvedConstructor
     )
-import Cost.Translate.Frontend.Signatures (monadicType, translatedSignatureAs)
+import Cost.Translate.Frontend.Signatures (translatedSignatureAs)
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Names (generatedName)
 import Cost.Translate.Output qualified as O
@@ -116,7 +116,7 @@ bindingSignature env (L _ (FunBind _ name matches)) = do
         locatedAt
             (getLocA name)
             ( translatedSignatureAs
-                monadicType
+                O.monadicType
                 (sourceDatatypes env)
                 (arity matches)
                 ty

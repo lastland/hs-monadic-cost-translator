@@ -147,4 +147,4 @@ fresh freshName = do
     pure (freshName n)
 
 suspend :: String -> O.Expr -> O.Stmt
-suspend name action = O.bind name (O.call "M.lazy" [action])
+suspend name action = O.bind name (O.lazyThunk action)

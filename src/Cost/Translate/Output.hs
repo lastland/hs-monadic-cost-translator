@@ -7,6 +7,7 @@ module Cost.Translate.Output
     , module Cost.Translate.Output.Binders
     , module Cost.Translate.Output.Declarations
     , module Cost.Translate.Output.Modules
+    , module Cost.Translate.Output.Runtime
     ) where
 
 import Cost.Translate.Output.Ast
@@ -15,5 +16,6 @@ import Cost.Translate.Output.Declarations
 import Cost.Translate.Output.Expressions
 import Cost.Translate.Output.Modules
 import Cost.Translate.Output.Patterns
+import Cost.Translate.Output.Runtime
 import Cost.Translate.Output.Statements
 import Cost.Translate.Output.Types

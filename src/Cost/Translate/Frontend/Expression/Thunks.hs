@@ -5,8 +5,6 @@ module Cost.Translate.Frontend.Expression.Thunks
     , reuseThunk
     , suspendArgument
     , lazyArguments
-    , lazyThunk
-    , tick
     , unsupportedExpression
     , unsupportedCall
     , negatedAction
@@ -25,7 +23,6 @@ import Cost.Translate.Frontend.Gates (locatedAt)
 import Cost.Translate.Frontend.Match.Fallback (freeTerms)
 import Cost.Translate.Frontend.NamePlan (plannedOperands)
 import Cost.Translate.Frontend.Resolve
-import Cost.Translate.Frontend.Signatures (monadicType)
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (Destination, primitiveBody, saturatedPrimitive)
@@ -60,7 +57,7 @@ emitLiteral env located literal = case Map.lookup location evidence of
 emitVariable :: Env -> LHsExpr GhcRn -> Name -> Either String O.Expr
 emitVariable env located name =
     annotate <$> case resolve env name of
-        Just (Thunk thunk) -> Right (O.call "M.force" [thunk])
+        Just (Thunk thunk) -> Right (O.force thunk)
         Just (Function fn 0) -> Right (O.v fn)
         Just (Function fn _) -> Right (O.ret (O.v fn))
         Just (Adapter fn _) -> Right (O.ret fn)
@@ -85,14 +82,15 @@ emitVariable env located name =
                         ++ nameScope name
                     )
     where
-        annotate = annotateExpression env "M.MemoristM" False located
+        annotate = annotateExpression env O.monadicType False located
 
-annotateExpression :: Env -> String -> Bool -> LHsExpr GhcRn -> O.Expr -> O.Expr
+annotateExpression ::
+    Env -> (O.Ty -> O.Ty) -> Bool -> LHsExpr GhcRn -> O.Expr -> O.Expr
 annotateExpression env wrapper allowFree located code =
     case expressionEvidence env located of
         Just (ty, rendered)
             | allowFree || not (hasFreeVariables ty) ->
-                O.ann code (O.tc wrapper [rendered])
+                O.ann code (wrapper rendered)
         _ -> code
 
 annotateAction ::
@@ -100,7 +98,7 @@ annotateAction ::
 annotateAction env expr signature =
     annotateExpression
         env
-        "M.MemoristM"
+        O.monadicType
         (not (hasFreshAnnotationVariables signature))
         expr
 
@@ -108,12 +106,12 @@ reuseThunk :: Env -> LHsExpr GhcRn -> Maybe O.Expr
 reuseThunk env expression = case unLoc expression of
     HsVar _ name
         | Just (Thunk thunk) <- resolve env (unLoc name) ->
-            Just (annotateExpression env "M.Th" False expression thunk)
+            Just (annotateExpression env O.thunkType False expression thunk)
     HsPar _ nested -> reuseThunk env nested
     ExprWithTySig _ nested signature ->
         annotateExpression
             env
-            "M.Th"
+            O.thunkType
             (not (hasFreshAnnotationVariables signature))
             expression
             <$> reuseThunk env nested
@@ -121,17 +119,11 @@ reuseThunk env expression = case unLoc expression of
 
 suspendArgument :: String -> O.Expr -> ([O.Stmt], O.Expr)
 suspendArgument name action =
-    ([O.bind name (lazyThunk action)], O.v name)
-
-lazyThunk :: O.Expr -> O.Expr
-lazyThunk action = O.call "M.lazy" [action]
+    ([O.bind name (O.lazyThunk action)], O.v name)
 
 lazyArguments :: [([O.Stmt], O.Expr)] -> ([O.Expr] -> O.Expr) -> O.Expr
 lazyArguments arguments finish =
     O.doE (concatMap fst arguments) (finish (map snd arguments))
-
-tick :: O.Expr
-tick = O.ann (O.v "M.tick") (monadicType (O.t "()"))
 
 unsupportedExpression :: LHsExpr GhcRn -> Either String a
 unsupportedExpression located =

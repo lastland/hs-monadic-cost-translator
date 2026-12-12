@@ -158,7 +158,7 @@ operand prepare env expected thunkName expression
     | Just value <- valueAt env expected expression = pure (Ready [] env value)
     | otherwise = do
         (before, thunk) <- prepare env thunkName expression
-        let action = O.call "M.force" [thunk]
+        let action = O.force thunk
         pure (Action before env action (remember env expected expression))
 
 strictTree :: Env -> ScalarCall -> Maybe ([O.Stmt], Env, O.Expr)
@@ -179,7 +179,7 @@ strictTree env call = do
                         Nothing -> do
                             thunk <- reuseThunk scope expr
                             let value = O.v binder
-                                force = O.bind binder (O.call "M.force" [thunk])
+                                force = O.bind binder (O.force thunk)
                                 next = rememberScalar key value scope
                             pure ([force], next, value)
                 _

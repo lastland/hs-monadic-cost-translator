@@ -112,13 +112,14 @@ node env render expr = case constructorSite (constructorResolver env) expr of
         list (x : xs) = do
             headField <- child x
             tailBody <- list xs
-            pure (construct consTarget [headField, Fresh (lazyThunk tailBody)])
-        fieldPlan = maybe (pure (Fresh (lazyThunk absent))) child
+            pure
+                (construct consTarget [headField, Fresh (O.lazyThunk tailBody)])
+        fieldPlan = maybe (pure (Fresh (O.lazyThunk absent))) child
         absent = O.ret (O.failureExpr "source missing record field")
         child field
             | Just thunk <- reuseThunk env field = pure (Reused thunk)
             | Just build <- wrapped env (node env render) field =
-                Fresh . lazyThunk <$> build
+                Fresh . O.lazyThunk <$> build
             | otherwise = do
                 FieldAction {prerequisites, actionBody, inlineAction} <-
                     fieldAction
@@ -128,11 +129,11 @@ node env render expr = case constructorSite (constructorResolver env) expr of
                         field
                 let name = plannedAction env (fieldActionKey field)
                     definition = O.val name [] actionBody
-                    allocate = lazyThunk (O.v name)
+                    allocate = O.lazyThunk (O.v name)
                 Fresh <$> case prerequisites of
                     _
                         | inlineAction ->
-                            pure (O.doE prerequisites (lazyThunk actionBody))
+                            pure (O.doE prerequisites (O.lazyThunk actionBody))
                     [] -> allocate <$ modify' (definition :)
                     before ->
                         pure (O.doE (before ++ [O.letS [definition]]) allocate)

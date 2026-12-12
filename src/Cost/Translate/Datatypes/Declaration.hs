@@ -90,11 +90,11 @@ dataDecl datatype suffix fields con =
     O.dataD
         (generatedName suffix (datatypeName datatype))
         (typeBinders datatype)
-        [ (con c, [O.tc thunk [f] | f <- fields c])
+        [ (con c, map thunk (fields c))
         | c <- datatypeConstructors datatype
         ]
     where
-        thunk = if suffix == "T" then "M.Th" else "M.ThD"
+        thunk = if suffix == "T" then O.thunkType else O.thunkDemandType
 
 derived :: Datatype -> String -> O.Decl
 derived datatype cls =

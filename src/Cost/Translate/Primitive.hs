@@ -58,13 +58,12 @@ binaryCall located = case unLoc located of
 primitiveBody ::
     Primitive -> Destination -> (String, O.Expr) -> (String, O.Expr) -> O.Expr
 primitiveBody operation destination (x, left) (y, right) =
-    O.doE [O.bind x (force left)] $ case operation of
+    O.doE [O.bind x (O.force left)] $ case operation of
         StrictOperator operator ->
-            O.doE [O.bind y (force right)] (value (O.op operator lhs rhs))
-        Conjunction -> action (O.ifE lhs (force right) (O.ret (O.v "False")))
-        Disjunction -> action (O.ifE lhs (O.ret (O.v "True")) (force right))
+            O.doE [O.bind y (O.force right)] (value (O.op operator lhs rhs))
+        Conjunction -> action (O.ifE lhs (O.force right) (O.ret (O.v "False")))
+        Disjunction -> action (O.ifE lhs (O.ret (O.v "True")) (O.force right))
     where
-        force thunk = O.call "M.force" [thunk]
         lhs = O.v x
         rhs = O.v y
         value result = case destination of

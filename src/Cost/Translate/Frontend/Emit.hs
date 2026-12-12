@@ -33,7 +33,7 @@ emitBind outer binding = case unLoc binding of
             ( O.val
                 fname
                 (map O.p params)
-                (O.doE [O.thenS tick | arity matches > 0] body)
+                (O.doE [O.thenS O.typedTick | arity matches > 0] body)
             )
     _ -> bindingError binding
 
@@ -187,9 +187,9 @@ emitLocalValue signatures scope binding name match done = do
     let source = unLoc name
         n = localName scope source
         bindingType = Map.lookup source (inferredBindings scope)
-        allocation = lazyThunk action
+        allocation = O.lazyThunk action
         annotated = case Map.lookup source signatures of
-            Just signature -> O.ann allocation (O.tc "M.MemoristM" [signature])
+            Just signature -> O.ann allocation (O.monadicType signature)
             Nothing -> allocation
     continuation <- withLocalThunk scope binding source bindingType (O.v n) done
     pure (O.doE [O.bind n annotated] continuation)

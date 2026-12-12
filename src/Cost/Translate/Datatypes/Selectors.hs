@@ -46,9 +46,10 @@ emitSelector types quantified recordType tc (name, generated) = do
     fieldTy <-
         maybe missing Right (selectorType tc name)
     rendered <- renderType types fieldTy
-    let signature = O.forallT quantified (O.arrow thunkType resultType)
-        thunkType = O.tc "M.Th" [recordType]
-        resultType = O.tc "M.MemoristM" [rendered]
+    let signature =
+            O.forallT
+                quantified
+                (O.arrow (O.thunkType recordType) (O.monadicType rendered))
         fallback =
             [ (O.p "_", failure)
             | not (total tc name)
@@ -64,7 +65,7 @@ selectorCases tc name =
     [ ( O.patternFor
             (generatedName "T" (getName con))
             [if i == index then fieldName else "_" | i <- [0 .. fieldCount - 1]]
-      , O.call "M.force" [O.v fieldName]
+      , O.force (O.v fieldName)
       )
     | con <- tyConDataCons tc
     , let labels = map flSelector (dataConFieldLabels con)
@@ -77,8 +78,8 @@ selectorCases tc name =
 selectorBody :: [(O.Pat, O.Expr)] -> O.Expr
 selectorBody cases =
     O.doE
-        [ O.thenS (O.ann (O.v "M.tick") (O.tc "M.MemoristM" [O.t "()"]))
-        , O.bind "recordValue" (O.call "M.force" [O.v "recordThunk"])
+        [ O.thenS O.typedTick
+        , O.bind "recordValue" (O.force (O.v "recordThunk"))
         ]
         (O.caseE (O.v "recordValue") cases)
 

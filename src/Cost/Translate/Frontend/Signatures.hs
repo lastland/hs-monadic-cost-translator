@@ -1,8 +1,6 @@
 module Cost.Translate.Frontend.Signatures
     ( translatedLocalSignature
     , translatedSignatureAs
-    , monadicType
-    , thunkType
     ) where
 
 import Control.Monad (unless)
@@ -26,8 +24,8 @@ translatedLocalSignature datatypes count =
     translatedSignatureAs wrapResult datatypes count
     where
         wrapResult resultType
-            | count == 0 = thunkType resultType
-            | otherwise = monadicType resultType
+            | count == 0 = O.thunkType resultType
+            | otherwise = O.monadicType resultType
 
 translatedSignatureAs ::
     (O.Ty -> O.Ty) -> [TyCon] -> Int -> Type -> Either String O.Ty
@@ -45,7 +43,7 @@ translatedSignatureAs wrap datatypes count ty = do
     pure
         $ O.forallT quantified
         $ O.qualified renderedConstraints
-        $ O.arrows (map thunkType argTypes) (wrap resultType)
+        $ O.arrows (map O.thunkType argTypes) (wrap resultType)
 
 translatedConstraint :: Type -> Either String [O.Ty]
 translatedConstraint ty = case splitTyConApp_maybe ty of
@@ -60,9 +58,3 @@ translatedConstraint ty = case splitTyConApp_maybe ty of
                       ]
                 )
     _ -> Left ("unsupported type constraint: " ++ showSDocUnsafe (ppr ty))
-
-monadicType :: O.Ty -> O.Ty
-monadicType resultType = O.tc "M.MemoristM" [resultType]
-
-thunkType :: O.Ty -> O.Ty
-thunkType resultType = O.tc "M.Th" [resultType]
