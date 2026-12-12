@@ -9,7 +9,7 @@ jobs:
   build-and-test:
     name: Build and runtime-free tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -56,11 +56,15 @@ jobs:
   runtime:
     name: Stack / ${{ matrix.suite }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
-        suite: [reference, integration]
+        include:
+          - suite: reference
+            timeout: 40
+          - suite: integration
+            timeout: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
