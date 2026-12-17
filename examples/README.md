@@ -2,25 +2,30 @@
 
 Each pure source module in this directory sits beside its checked-in `*M.hs`
 translation (such as [`Basic.hs`](Basic.hs) and [`BasicM.hs`](BasicM.hs)).
-`Lists`, `InsertionSort`, `MergeSort`, `NewtonRaphson`, and `BatchedLazy`
-translate case studies from *QuickChecking the Cost of Laziness over Infinite
-Structures* under `cost-translate`'s entry-tick model. Under this model, each
-translated function entry or record selector charges **1 tick**, while
-constructors, adapters, and scalar operators charge **0**—unlike the
-comparison-only ticks in the paper's manual sorting examples. See the
+`Lists`, `InsertionSort`, `MergeSort`, and `BatchedLazy` translate case studies
+from Sections 3, 5, and 6 of *QuickChecking the Cost of Laziness over Infinite
+Structures* under `cost-translate`'s entry-tick model, `ListPatternMatching`
+includes the guard-first `take` whose translation (`takeM`) appears in Section 7,
+and `NewtonRaphson` adds a lazy infinite-stream square-root case study. Under
+the entry-tick model, each translated function entry or record selector charges
+**1 tick**, while constructors, adapters, and scalar operators charge **0**—unlike
+the comparison-only ticks in the paper's manual Section 6.1 sorting examples.
+`BatchedLazy` adapts Section 6.3.1's batched queue to a plain `data` type
+without user typeclasses; the paper's `runTrace` harness and Section 6.3.2's
+banker's queue remain handwritten in [`hs-pbt/`](../hs-pbt). See the
 [root README](../README.md) for setup and the full cost model.
 
 ## Module Index
 
-### Paper Case Studies
+### Paper and Stream Case Studies
 
 | Source / Translation | Focus |
 | :--- | :--- |
-| [`Lists.hs`](Lists.hs) / [`ListsM.hs`](ListsM.hs) | `repeat`, `take`, `replicate`, `append`, `concatRight` vs. `concatLeft`, fused vs. unfused `map`/`concatMap`, infinite streams (Sections 3, 5.3, 6.2) |
+| [`Lists.hs`](Lists.hs) / [`ListsM.hs`](ListsM.hs) | `repeat`, `take`, `replicate`, `append`, `concatRight` vs. `concatLeft`, fused vs. unfused `map`/`concatMap`, infinite streams (Sections 3.2–3.3, 5.3, 6.2) |
 | [`InsertionSort.hs`](InsertionSort.hs) / [`InsertionSortM.hs`](InsertionSortM.hs) | Stable insertion sort reusing the untouched sorted suffix (Section 6.1, entry-ticked) |
 | [`MergeSort.hs`](MergeSort.hs) / [`MergeSortM.hs`](MergeSortM.hs) | Bottom-up merge sort with pairwise run merging (Section 6.1, entry-ticked) |
-| [`NewtonRaphson.hs`](NewtonRaphson.hs) / [`NewtonRaphsonM.hs`](NewtonRaphsonM.hs) | Lazy square-root stream with absolute and relative stopping tests |
-| [`BatchedLazy.hs`](BatchedLazy.hs) / [`BatchedLazyM.hs`](BatchedLazyM.hs) | Two-list lazy FIFO queue suspending rear-list reversal in `dequeueM` |
+| [`BatchedLazy.hs`](BatchedLazy.hs) / [`BatchedLazyM.hs`](BatchedLazyM.hs) | Plain-datatype two-list lazy FIFO queue suspending rear-list reversal in `dequeueM` (Section 6.3.1 adaptation, entry-ticked) |
+| [`NewtonRaphson.hs`](NewtonRaphson.hs) / [`NewtonRaphsonM.hs`](NewtonRaphsonM.hs) | Additional lazy square-root stream with absolute and relative stopping tests (not in Section 6 of the paper) |
 
 ### Core Language, Datatypes, and Sharing
 
@@ -28,7 +33,7 @@ comparison-only ticks in the paper's manual sorting examples. See the
 | :--- | :--- |
 | [`Basic.hs`](Basic.hs) / [`BasicM.hs`](BasicM.hs) | Entry ticks, monomorphic local `let` sharing, captured locals, unused bottoms |
 | [`Guards.hs`](Guards.hs) / [`GuardsM.hs`](GuardsM.hs) | Ordered equations, pattern guards, literal patterns, short-circuit booleans |
-| [`ListPatternMatching.hs`](ListPatternMatching.hs) / [`ListPatternMatchingM.hs`](ListPatternMatchingM.hs) | Overlapping vs. disjoint equations and guard-first `take` |
+| [`ListPatternMatching.hs`](ListPatternMatching.hs) / [`ListPatternMatchingM.hs`](ListPatternMatchingM.hs) | Overlapping vs. disjoint equations and guard-first `take` (Section 3.2 and Section 7 `takeM` listing) |
 | [`Datatypes.hs`](Datatypes.hs) / [`DatatypesM.hs`](DatatypesM.hs) | Recursive `Tree`, non-regular `Nested`, infinite `grow`, generated demand helpers |
 | [`Records.hs`](Records.hs) / [`RecordsM.hs`](RecordsM.hs) | Record selectors, infix `:*:`, nested `Maybe` and pair fields |
 | [`HigherKinded.hs`](HigherKinded.hs) / [`HigherKindedM.hs`](HigherKindedM.hs) | Higher-kinded fields (`Higher`, `Fix`, `Nest`, `Mixed`) and infinite structures |
