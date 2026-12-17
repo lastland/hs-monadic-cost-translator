@@ -1,4 +1,4 @@
-module Cost.Translate.Frontend.Expression.Constructors
+module Cost.Translate.Frontend.Expression.CallsAndConstructors
     ( emitCallOrConstruction
     , prepareThunk
     ) where

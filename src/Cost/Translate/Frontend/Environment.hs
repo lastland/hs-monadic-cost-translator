@@ -16,12 +16,12 @@ module Cost.Translate.Frontend.Environment
     , partialName
     ) where
 
-import Cost.Translate.Frontend.Allocation
+import Cost.Translate.Frontend.NameAllocation
 import Cost.Translate.Frontend.NamePlan
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Names (simpleIdentifier)
 import Cost.Translate.Output qualified as O
-import Cost.Translate.Typed (SourceKey)
+import Cost.Translate.TypeEvidence (SourceKey)
 import Data.Foldable (asum)
 import Data.List (find, mapAccumL, partition)
 import Data.Map.Strict qualified as Map

@@ -67,19 +67,18 @@ library translator-internal
         Cost.Translate.Driver
     other-modules:
         Cost.Translate.Frontend
-        Cost.Translate.Frontend.Allocation
         Cost.Translate.Frontend.Emit
         Cost.Translate.Frontend.Environment
         Cost.Translate.Frontend.Expression.Arguments
+        Cost.Translate.Frontend.Expression.CallsAndConstructors
         Cost.Translate.Frontend.Expression.Conditions
         Cost.Translate.Frontend.Expression.ConstructorSites
-        Cost.Translate.Frontend.Expression.Constructors
         Cost.Translate.Frontend.Expression.Evidence
         Cost.Translate.Frontend.Expression.Scalar
         Cost.Translate.Frontend.Expression.Thunks
         Cost.Translate.Frontend.Expression.Values
         Cost.Translate.Frontend.Gates
-        Cost.Translate.Frontend.LocalValues
+        Cost.Translate.Frontend.LocalBindings
         Cost.Translate.Frontend.Logs
         Cost.Translate.Frontend.Match.Facts
         Cost.Translate.Frontend.Match.Fallback
@@ -88,9 +87,9 @@ library translator-internal
         Cost.Translate.Frontend.Match.Row
         Cost.Translate.Frontend.Module
         Cost.Translate.Frontend.ModulePlan
+        Cost.Translate.Frontend.NameAllocation
         Cost.Translate.Frontend.NamePlan
         Cost.Translate.Frontend.Patterns
-        Cost.Translate.Frontend.Prepare
         Cost.Translate.Frontend.Prune
         Cost.Translate.Frontend.Resolve
         Cost.Translate.Frontend.Sections
@@ -104,15 +103,15 @@ library translator-internal
         Cost.Translate.Datatypes.Conversion
         Cost.Translate.Datatypes.Declaration
         Cost.Translate.Datatypes.Demand
+        Cost.Translate.Datatypes.DemandGeneration
         Cost.Translate.Datatypes.DemandSupport
-        Cost.Translate.Datatypes.Generation
         Cost.Translate.Datatypes.Selectors
         Cost.Translate.Datatypes.Types
         Cost.Translate.Names
         Cost.Translate.Pretty
         Cost.Translate.Primitive
         Cost.Translate.Foldable
-        Cost.Translate.Validation
+        Cost.Translate.ScalarTypes
         Cost.Translate.Kinds
         Cost.Translate.Kinds.Lifting
         Cost.Translate.Kinds.Mapping
@@ -120,7 +119,7 @@ library translator-internal
         Cost.Translate.Kinds.Support
         Cost.Translate.Callable
         Cost.Translate.Diagnostic
-        Cost.Translate.Typed
+        Cost.Translate.TypeEvidence
         Cost.Translate.Output
         Cost.Translate.Output.Ast
         Cost.Translate.Output.Binders

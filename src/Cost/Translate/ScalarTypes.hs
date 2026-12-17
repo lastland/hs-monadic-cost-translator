@@ -1,4 +1,4 @@
-module Cost.Translate.Validation
+module Cost.Translate.ScalarTypes
     ( validateComparisons
     , scalarType
     , scalarSupport

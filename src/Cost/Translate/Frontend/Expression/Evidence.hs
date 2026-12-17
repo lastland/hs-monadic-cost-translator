@@ -3,8 +3,8 @@ module Cost.Translate.Frontend.Expression.Evidence
     , checkedExpressions
     ) where
 
-import Cost.Translate.Typed (SourceKey)
-import Cost.Translate.Validation (closedScalar)
+import Cost.Translate.ScalarTypes (closedScalar)
+import Cost.Translate.TypeEvidence (SourceKey)
 import Data.Map.Strict qualified as Map
 import GHC (Type)
 import GHC.Core qualified as Core

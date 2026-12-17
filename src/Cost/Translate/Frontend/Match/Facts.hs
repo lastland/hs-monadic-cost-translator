@@ -12,7 +12,7 @@ module Cost.Translate.Frontend.Match.Facts
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Expression.Values (reference)
 import Cost.Translate.Output qualified as O
-import Cost.Translate.Validation (closedScalar)
+import Cost.Translate.ScalarTypes (closedScalar)
 import Data.Map.Strict qualified as Map
 import GHC
 

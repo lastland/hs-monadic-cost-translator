@@ -1,4 +1,4 @@
-module Cost.Translate.Typed
+module Cost.Translate.TypeEvidence
     ( SourceKey
     , sourceKey
     , expressionCores

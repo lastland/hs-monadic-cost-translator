@@ -17,16 +17,16 @@ import Control.Monad (guard)
 import Control.Monad.Trans.Class (MonadTrans (lift))
 import Control.Monad.Trans.Identity (IdentityT (..))
 import Cost.Translate.Builtins (ValueBuiltin (..), builtinValue, nilTarget)
-import Cost.Translate.Frontend.Allocation (freshPrimed)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Frontend.Gates (locatedAt)
 import Cost.Translate.Frontend.Match.Fallback (freeTerms)
+import Cost.Translate.Frontend.NameAllocation (freshPrimed)
 import Cost.Translate.Frontend.NamePlan (plannedOperands)
 import Cost.Translate.Frontend.Resolve
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (Destination, primitiveBody, saturatedPrimitive)
-import Cost.Translate.Typed
+import Cost.Translate.TypeEvidence
     ( hasFreeVariables
     , hasFreshAnnotationVariables
     , sourceKey

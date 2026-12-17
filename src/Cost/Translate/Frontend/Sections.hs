@@ -17,7 +17,7 @@ import Cost.Translate.Pretty
     , polymorphicExtensions
     , requiredExtensions
     )
-import Cost.Translate.Validation (scalarSupport)
+import Cost.Translate.ScalarTypes (scalarSupport)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import GHC

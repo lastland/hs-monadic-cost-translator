@@ -5,12 +5,12 @@ module Cost.Translate.Frontend.NamePlan
     ) where
 
 import Cost.Translate.Callable (expressions, spine)
-import Cost.Translate.Frontend.Allocation
 import Cost.Translate.Frontend.Expression.ConstructorSites
     ( Lookup
     , fieldActionKeys
     )
 import Cost.Translate.Frontend.Match.Paths
+import Cost.Translate.Frontend.NameAllocation
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Names (simpleIdentifier)
 import Cost.Translate.Primitive (saturatedPrimitive)

@@ -12,7 +12,7 @@ import Cost.Translate.Datatypes.DemandSupport (generationSupport)
 import Cost.Translate.Foldable (foldableSupport)
 import Cost.Translate.Kinds.Support (kindDeclarations)
 import Cost.Translate.Output qualified as O
-import Cost.Translate.Validation (scalarSupport)
+import Cost.Translate.ScalarTypes (scalarSupport)
 import Data.Char (isAlpha, isAlphaNum, ord)
 import Data.Set qualified as Set
 import GHC.Types.Name (Name, getOccString, nameNameSpace)

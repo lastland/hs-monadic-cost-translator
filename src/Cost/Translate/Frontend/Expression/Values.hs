@@ -22,7 +22,7 @@ import Cost.Translate.Frontend.Resolve (resolve)
 import Cost.Translate.Frontend.Syntax (actionKey, argumentKey)
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (Primitive (..))
-import Cost.Translate.Typed (hasFreshAnnotationVariables, sourceKey)
+import Cost.Translate.TypeEvidence (hasFreshAnnotationVariables, sourceKey)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import GHC

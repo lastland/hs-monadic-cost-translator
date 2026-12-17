@@ -369,15 +369,22 @@ To run the paper's original handwritten QuickCheck properties from Sections 3, 5
 - `src/Cost/Translate/` — Translator implementation:
   - `Driver.hs` — Coordinates code generation, diagnostics, GHC verification,
     and atomic publication of the generated module.
-  - `Frontend.hs`, `Frontend/` — GHC API session (`noBackend`), semantic gates, name
-    resolution, monomorphic local-value lowering (`Frontend/LocalValues.hs`), and
-    expression/pattern lowering from renamed syntax.
+  - `Frontend.hs` — Runs the GHC API session (`noBackend`), checks the source,
+    and renders the translated module.
+  - `Frontend/` — Lowers expressions and patterns from GHC’s renamed syntax.
+    `Frontend/NameAllocation.hs` assigns fresh identifiers, `Frontend/LocalBindings.hs`
+    handles local functions and shared values, and
+    `Frontend/Expression/CallsAndConstructors.hs` emits function calls and
+    constructor applications.
   - `Builtins.hs` — Compiler-identity registry for supported types, classes, and values.
-  - `Datatypes/`, `Kinds/` — `*T`/`*D` types, conversions, higher-kinded lifting, and
-    budget-bounded demand generators.
-  - `Validation.hs`, `Callable.hs`, `Primitive.hs`, `Foldable.hs` — Core
-    scalar-comparison checks, calling-convention adapters, scalar operators, and
-    `FoldableT`.
+  - `TypeEvidence.hs` — Recovers instantiated types for selected source expressions.
+  - `ScalarTypes.hs` — Checks comparisons in GHC Core and generates the `Scalar`
+    class and its instances.
+  - `Datatypes/`, `Kinds/` — `*T`/`*D` types, conversions, and higher-kinded lifting.
+    `Datatypes/DemandGeneration.hs` builds budget-bounded demand generators and
+    compatible shrinkers.
+  - `Callable.hs`, `Primitive.hs`, `Foldable.hs` — Calling-convention adapters,
+    scalar operators, and `FoldableT`.
   - `Output/`, `Pretty.hs` — Direct GHC `GhcPs` AST construction and single-pass
     pretty-printing.
 - `examples/` — Pure Haskell sources paired with checked-in `*M.hs` translations

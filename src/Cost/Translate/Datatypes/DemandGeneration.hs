@@ -1,4 +1,4 @@
-module Cost.Translate.Datatypes.Generation
+module Cost.Translate.Datatypes.DemandGeneration
     ( generatedInstance
     , demandHelpers
     , arbitraryInstance

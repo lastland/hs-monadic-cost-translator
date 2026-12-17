@@ -40,7 +40,7 @@ Run these commands from the repository root:
 
 ```sh
 # Format selected implementation files, or omit paths to format all of src/.
-sh scripts/format-source.sh src/Cost/Translate.hs
+sh scripts/format-source.sh src/Cost/Translate/Driver.hs
 
 # Read-only checks of the complete working tree.
 sh scripts/check-source.sh

@@ -1,4 +1,4 @@
-module Cost.Translate.Frontend.Allocation
+module Cost.Translate.Frontend.NameAllocation
     ( assignBinders
     , assignParameters
     , assignArguments

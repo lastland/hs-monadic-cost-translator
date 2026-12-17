@@ -4,12 +4,12 @@ import Control.Monad (unless, void)
 import Cost.Translate.Builtins (ValueBuiltin (ErrorValue), builtinValue)
 import Cost.Translate.Callable (spine)
 import Cost.Translate.Frontend.Environment
+import Cost.Translate.Frontend.Expression.CallsAndConstructors
 import Cost.Translate.Frontend.Expression.Conditions
-import Cost.Translate.Frontend.Expression.Constructors
 import Cost.Translate.Frontend.Expression.Thunks
 import Cost.Translate.Frontend.Expression.Values (knownValue)
 import Cost.Translate.Frontend.Gates
-import Cost.Translate.Frontend.LocalValues
+import Cost.Translate.Frontend.LocalBindings
 import Cost.Translate.Frontend.Match.Facts (inheritScalars)
 import Cost.Translate.Frontend.Match.Fallback (withFallback)
 import Cost.Translate.Frontend.Patterns

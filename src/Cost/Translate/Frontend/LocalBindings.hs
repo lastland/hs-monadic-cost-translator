@@ -1,4 +1,4 @@
-module Cost.Translate.Frontend.LocalValues
+module Cost.Translate.Frontend.LocalBindings
     ( localSignatures
     , withLocalThunk
     , typedDeclarations
@@ -16,7 +16,7 @@ import Cost.Translate.Frontend.Resolve (remainingArity)
 import Cost.Translate.Frontend.Signatures
 import Cost.Translate.Frontend.Syntax
 import Cost.Translate.Output qualified as O
-import Cost.Translate.Validation (closedScalar)
+import Cost.Translate.ScalarTypes (closedScalar)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (maybeToList)
 import Data.Set qualified as Set

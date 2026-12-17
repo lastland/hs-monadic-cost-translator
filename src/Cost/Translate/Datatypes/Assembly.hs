@@ -16,7 +16,7 @@ import Cost.Translate.Datatypes.Conversion
     )
 import Cost.Translate.Datatypes.Declaration
 import Cost.Translate.Datatypes.Demand (demandInstances)
-import Cost.Translate.Datatypes.Generation
+import Cost.Translate.Datatypes.DemandGeneration
 import Cost.Translate.Datatypes.Selectors (selectorDefinitions)
 import Cost.Translate.Kinds (kindSupport)
 import Cost.Translate.Output qualified as O

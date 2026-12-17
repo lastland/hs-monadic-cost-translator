@@ -11,8 +11,8 @@ import Cost.Translate.Datatypes.Types (renderType)
 import Cost.Translate.Frontend.Environment
 import Cost.Translate.Output qualified as O
 import Cost.Translate.Primitive (Primitive, locatedPrimitive)
-import Cost.Translate.Typed (hasFreshAnnotationVariables, sourceKey)
-import Cost.Translate.Validation (closedScalar)
+import Cost.Translate.ScalarTypes (closedScalar)
+import Cost.Translate.TypeEvidence (hasFreshAnnotationVariables, sourceKey)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
 import GHC
