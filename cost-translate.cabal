@@ -64,7 +64,7 @@ library translator-internal
     import:           settings
     hs-source-dirs:   src
     exposed-modules:
-        Cost.Publication
+        Cost.Translate.Driver
     other-modules:
         Cost.Translate.Frontend
         Cost.Translate.Frontend.Allocation

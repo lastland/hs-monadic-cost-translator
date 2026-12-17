@@ -366,8 +366,9 @@ To run the paper's original handwritten QuickCheck properties from Sections 3, 5
 
 - `app/` — CLI entry point (`app/Main.hs`).
 - `public/` — Public library facade (`Cost.Translate`).
-- `src/Cost/` — Verification and atomic publication (`Publication.hs`), plus the
-  translator pipeline in `src/Cost/Translate/`:
+- `src/Cost/Translate/` — Translator implementation:
+  - `Driver.hs` — Coordinates code generation, diagnostics, GHC verification,
+    and atomic publication of the generated module.
   - `Frontend.hs`, `Frontend/` — GHC API session (`noBackend`), semantic gates, name
     resolution, monomorphic local-value lowering (`Frontend/LocalValues.hs`), and
     expression/pattern lowering from renamed syntax.

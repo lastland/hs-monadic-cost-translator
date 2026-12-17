@@ -1,3 +1,3 @@
 module Cost.Translate (translateFile, generatedName) where
 
-import Cost.Publication (generatedName, translateFile)
+import Cost.Translate.Driver (generatedName, translateFile)

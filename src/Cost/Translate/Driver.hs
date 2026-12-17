@@ -1,4 +1,4 @@
-module Cost.Publication
+module Cost.Translate.Driver
     ( translateFile
     , generatedName
     ) where
