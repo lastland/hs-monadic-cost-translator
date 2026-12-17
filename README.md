@@ -112,8 +112,8 @@ stack exec -- cost-translate SOURCE.hs OUTPUT.hs
   atomically replacing `OUTPUT.hs`. Any failure leaves an existing `OUTPUT.hs` untouched
   and reports a categorized diagnostic (`source error`, source-located unsupported
   construct, invalid generated module name, `setup error`, or `generated-code type error`).
-- **Library entry point**: [`public/Cost/Translate.hs`](public/Cost/Translate.hs) exposes
-  `translateFile` and `generatedName` for programmatic use.
+- **Library entry point**: `Cost.Translate` ([`src/Cost/Translate.hs`](src/Cost/Translate.hs))
+  exposes `translateFile` and `generatedName` for programmatic use.
 
 ### Translating and Testing Your Own Module
 
@@ -365,10 +365,10 @@ To run the paper's original handwritten QuickCheck properties from Sections 3, 5
 ## Codebase Guide
 
 - `app/` — CLI entry point (`app/Main.hs`).
-- `public/` — Public library facade (`Cost.Translate`).
-- `src/Cost/Translate/` — Translator implementation:
-  - `Driver.hs` — Coordinates code generation, diagnostics, GHC verification,
-    and atomic publication of the generated module.
+- `src/Cost/Translate.hs` — Public library entry point (`Cost.Translate`), which
+  coordinates code generation, diagnostics, GHC verification, and atomic publication of
+  the generated module.
+- `src/Cost/Translate/` — Internal translator modules:
   - `Frontend.hs` — Runs the GHC API session (`noBackend`), checks the source,
     and renders the translated module.
   - `Frontend/` — Lowers expressions and patterns from GHC’s renamed syntax.

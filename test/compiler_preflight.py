@@ -49,7 +49,7 @@ class CompilerPinTests(unittest.TestCase):
         self.assertEqual(["".join(value.split()) for value in tested], ["GHC==" + PIN])
         # Check only these stanzas' direct compiler dependencies, not a Cabal parser.
         for heading, required in (
-            ("library translator-internal", {"ghc", "ghc-boot-th"}),
+            ("library", {"ghc", "ghc-boot-th"}),
             ("test-suite cost-translate-test", {"ghc"}),
         ):
             with self.subTest(stanza=heading):

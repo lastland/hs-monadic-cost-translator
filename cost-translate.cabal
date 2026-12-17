@@ -56,15 +56,8 @@ common settings
 
 library
     import:           settings
-    hs-source-dirs:   public
-    exposed-modules:  Cost.Translate
-    build-depends:    base, cost-translate:translator-internal
-
-library translator-internal
-    import:           settings
     hs-source-dirs:   src
-    exposed-modules:
-        Cost.Translate.Driver
+    exposed-modules:  Cost.Translate
     other-modules:
         Cost.Translate.Frontend
         Cost.Translate.Frontend.Emit
