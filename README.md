@@ -9,9 +9,9 @@ budget-bounded QuickCheck demand generators and shrinkers.
 ## Setup and Quick Start
 
 Requires GHC 9.10.3 and Stack. `stack.yaml` pins LTS 24.22 and `QuickCheck-2.17.1.0`; Git pins
-[`hs-pbt/`](hs-pbt) to [`MemoristANT` at `7ef48856`](https://github.com/hzelkatz/memorist-hs-pbt/tree/7ef48856777ad0165b3bcdcfb0a49c22288390e5).
-From the repository root, initialize the runtime, build both packages, translate
-[`examples/Basic.hs`](examples/Basic.hs) (`double x = x + x`), and open the output in GHCi:
+`MemoristANT` in the [`hs-pbt/`](hs-pbt) submodule. From the repository root, initialize the
+runtime, build both packages, translate [`examples/Basic.hs`](examples/Basic.hs)
+(`double x = x + x`), and open the output in GHCi:
 
 ```sh
 git submodule sync -- hs-pbt
@@ -172,9 +172,7 @@ With explicit test arguments, the runner executes the selected tests sequentiall
 and, for default runs, each process's elapsed time.
 
 Pass `--known-failures`, `--list-reference-cases`, or `<group>:<source>` to filter or inspect cases
-([known-failure catalog](test/ReferenceSelection.hs)). If setup reports a runtime fingerprint
-mismatch, verify `hs-pbt/` matches the pinned revision and rebuild `MemoristANT:lib`
-([runtime contract](docs/runtime.md)).
+([known-failure catalog](test/ReferenceSelection.hs)).
 
 ## License
 

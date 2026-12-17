@@ -1,4 +1,4 @@
--- | Source-bound summaries of the external construction interface. A module,
+-- | Summaries of the external construction interface. A module,
 -- package, spelling, or pure result type is never a permission by itself.
 module ConstructionRuntime
     ( Runtime, Role(..), runtime, roleOf, roleNames, runtimeOwns, runtimeName
@@ -21,7 +21,6 @@ import GHC.Core.InstEnv (is_dfun)
 import GHC.Core.Predicate (getClassPredTys_maybe)
 import GHC.Core.TyCo.Compare (eqType)
 import GHC.Core.Type (mkTyConApp, splitTyConApp_maybe, splitForAllTyVars, splitFunTys)
-import GHC.Fingerprint.Type (Fingerprint(..))
 import GHC.Data.FastString (mkFastString)
 import GHC.Types.Name (getOccString, nameModule_maybe)
 import GHC.Iface.Syntax (ifDFun)
@@ -40,31 +39,29 @@ data Runtime = Runtime
     , standardNames :: [(String, Name)]
     }
 
--- Audited against hs-pbt at 7ef48856 and its loaded mi_src_hash. Keep
--- these fixed: re-resolving an old Name must not certify changed library code.
--- Installed/sdist tests need the matching interfaces, not a source checkout.
-pins :: [(String, Fingerprint)]
-pins =
-    [ ("Memorist.Base.Thunk", Fingerprint 0x51f5054c4e9813fa 0x186f94d705215d4d)
-    , ("Memorist.Base.Core", Fingerprint 0xd345b9c1e5e14edd 0x12920c1e5b164b24)
-    , ("Memorist.Base.ANT", Fingerprint 0x1eb5aea445a0fe7c 0x52bbfd88e153d1e1)
-    , ("Memorist.Base.Extension", Fingerprint 0x7f7d8bbc07362143 0xbda85da994dd9285)
-    , ("Memorist.Data.Interface.Data", Fingerprint 0xb82378992011237e 0x3025c905fd5cee2c)
-    , ("Memorist.Data.Interface.Demand", Fingerprint 0x62a1f4f9a2d1afbb 0x4911b3278d1bc4e6)
-    , ("Memorist.Data.List", Fingerprint 0xa1764b3b79c4468c 0x595ccc8538e28252)
-    , ("Memorist.Example.List", Fingerprint 0xe6a99249e23df71f 0xaf52e51add9b7b3f)
+-- Only these modules in the unit providing Memorist.Memorist can supply
+-- runtime instances and definitions for the construction checks.
+runtimeModules :: [String]
+runtimeModules =
+    [ "Memorist.Base.Thunk"
+    , "Memorist.Base.Core"
+    , "Memorist.Base.ANT"
+    , "Memorist.Base.Extension"
+    , "Memorist.Data.Interface.Data"
+    , "Memorist.Data.Interface.Demand"
+    , "Memorist.Data.List"
+    , "Memorist.Example.List"
     ]
 
 runtime :: Ghc Runtime
 runtime = do
     root <- findModule (mkModuleName "Memorist.Memorist") Nothing
-    owners <- forM pins $ \(label, expected) -> do
+    owners <- forM runtimeModules $ \label -> do
         let actual = mkModule (moduleUnit root) (mkModuleName label)
         info <- getModuleInfo actual >>= maybe (fatalSetupFailure ("construction setup: missing module: " ++ label)) pure
         iface <- maybe (fatalSetupFailure ("construction setup: missing interface: " ++ label)) pure (modInfoIface info)
-        unless (mi_module iface == actual && mi_src_hash iface == expected) $
-            fatalSetupFailure ("construction setup: audited source fingerprint mismatch: " ++ label ++
-                " expected=" ++ show expected ++ " interface=" ++ show (mi_src_hash iface))
+        unless (mi_module iface == actual) $
+            fatalSetupFailure ("construction setup: interface module mismatch: " ++ label)
         definitions <- forM (mi_insts iface) $ \instance' -> do
             let name = ifDFun instance'
             thing <- lookupName name

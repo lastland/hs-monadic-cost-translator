@@ -1,26 +1,19 @@
 # External Memorist runtime
 
-Git pins [`hs-pbt/`](../hs-pbt) to upstream commit
-[`7ef48856`](https://github.com/hzelkatz/memorist-hs-pbt/commit/7ef48856777ad0165b3bcdcfb0a49c22288390e5).
-The submodule tracks `main` for updates. The translator package does not depend on
-`MemoristANT` at build time.
+Git pins the `MemoristANT` runtime version through the [`hs-pbt/`](../hs-pbt)
+submodule, which tracks `main` for updates. The translator package does not
+depend on `MemoristANT` at build time.
 
 ## Setup and build
 
 From the translator repository root, sync the `hs-pbt/` submodule URL from
-`.gitmodules`, initialize the
-submodule, and build the runtime library:
+`.gitmodules`, initialize the submodule, and build the runtime library:
 
 ```sh
 git submodule sync -- hs-pbt
 git submodule update --init -- hs-pbt
 stack build MemoristANT:lib
 ```
-
-The reference suite checks the source fingerprints of eight runtime modules
-against the constants in [`test/ConstructionRuntime.hs`](../test/ConstructionRuntime.hs).
-When updating the pin, review the changes to those modules before accepting new
-fingerprints from the rebuilt GHC interfaces (`ghc --show-iface`, `src_hash`).
 
 Rebuild `MemoristANT:lib` after editing or updating the external runtime. A test
 invocation targeting only `cost-translate` can otherwise use the previously
@@ -52,10 +45,16 @@ sh scripts/stack-test.sh cost-translate:test:cost-translate-test --test-argument
 "$(python3 test/source_policy.py print-hlint)" hs-pbt/src/Memorist/Base/Core.hs hs-pbt/src/Memorist/Base/ANT.hs
 ```
 
-The client-compilation checks expose `mtl` explicitly. Rejection must come from
-the absent capability or private representation, not from a hidden package.
-The controls execute ordinary lazy and strict `State` computations and check ANT
-thunk allocation and sharing at `-O0` and `-O2`. Both `stack.yaml` and
-`integration/stack.yaml` set `apply-ghc-options: targets` so `--ghc-options='-Wall -Werror'`
-applies only to the selected test targets while leaving external `hs-pbt/` warnings visible.
-Generated-output warning checks retain their separately documented scope.
+The `runtime-allocator` client-compilation checks expose `mtl` explicitly.
+Rejection must come from the absent capability or private representation, not
+from a hidden package. The controls execute ordinary lazy and strict `State`
+computations and check ANT thunk allocation and sharing at `-O0` and `-O2`.
+
+The [construction checker](../test/ConstructionRuntime.hs) verifies that GHC
+loads the expected modules from the same package unit as `Memorist.Memorist`.
+It uses their interfaces to resolve value and type names and inspect instances.
+
+Both `stack.yaml` and `integration/stack.yaml` set `apply-ghc-options: targets`
+so `--ghc-options='-Wall -Werror'` applies only to the selected test targets
+while leaving external `hs-pbt/` warnings visible. Generated-output warning
+checks retain their separately documented scope.
